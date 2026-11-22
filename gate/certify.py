@@ -9,16 +9,24 @@ experiment, and writes an evidence record. Exit code 1 blocks the merge.
     python gate/certify.py --agent-repo . --certify     # on main: a pass becomes the baseline
     python gate/certify.py --agent-repo . --experiment NAME   # re-gate an existing experiment
 
+A full run costs model calls, so it only happens when something that can change
+the result has changed: the agent's behaviour (the paths agent.yaml lists), its
+evals, the policy, or the standard evaluators. Otherwise the evidence for that
+exact fingerprint is carried forward.
+
 Plain Python, so it runs the same from GitHub Actions, GitLab, Jenkins or a laptop.
 """
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import fnmatch
+import hashlib
 import importlib
 import json
 import os
 import pathlib
+import subprocess
 import sys
 import time
 
@@ -41,6 +49,33 @@ def load_env(repo: pathlib.Path) -> None:
 def resolve(ref: str):
     module, name = ref.split(":")
     return getattr(importlib.import_module(module), name)
+
+
+def fingerprint(repo: pathlib.Path, agent: dict) -> str:
+    """A hash of everything that can change the gate's result."""
+    tracked = subprocess.run(["git", "ls-files"], cwd=repo, capture_output=True, text=True).stdout.split()
+    globs = agent.get("behaviour", ["*"]) + ["agent.yaml", "evals/*"]
+    mine = [f for f in sorted(tracked) if any(fnmatch.fnmatch(f, g) for g in globs)]
+    theirs = ["policy/policy.yaml", *sorted(f"evaluators/standard/{f.name}"
+                                            for f in (PLATFORM / "evaluators/standard").glob("*.py"))]
+    digest = hashlib.sha256()
+    for root, paths in ((repo, mine), (PLATFORM, theirs)):
+        for path in paths:
+            digest.update(path.encode() + (root / path).read_bytes())
+    for var in ("MODEL", "MODEL_ID"):  # a model swap is a behaviour change, wherever it is set
+        digest.update(os.environ.get(var, "").encode())
+    return digest.hexdigest()[:16]
+
+
+def same_fingerprint(client: Client, dataset_id: str, print_: str) -> str | None:
+    """An experiment that already passed the gate for this exact fingerprint."""
+    experiments = sorted(client.list_projects(reference_dataset_id=dataset_id),
+                         key=lambda e: e.start_time, reverse=True)
+    for exp in experiments:
+        meta = exp.metadata or {}
+        if meta.get("fingerprint") == print_ and meta.get("gate") == "passed":
+            return exp.name
+    return None
 
 
 def collect_scores(client: Client, run_ids: list, required: list[str]) -> dict[str, dict]:
@@ -86,6 +121,7 @@ def main() -> None:
     ap.add_argument("--agent-repo", default=".")
     ap.add_argument("--certify", action="store_true")
     ap.add_argument("--experiment")
+    ap.add_argument("--force", action="store_true", help="run the agent even if this fingerprint already passed")
     args = ap.parse_args()
 
     repo = pathlib.Path(args.agent_repo).resolve()
@@ -103,8 +139,10 @@ def main() -> None:
     sha = os.environ.get("GITHUB_SHA", "local")[:7]
 
     client = Client()
-    if args.experiment:
-        name = args.experiment
+    print_ = fingerprint(repo, agent)
+    carried = None if args.force or args.experiment else same_fingerprint(client, registered["dataset_id"], print_)
+    if args.experiment or carried:
+        name = args.experiment or carried
     else:
         examples = client.list_examples(dataset_id=registered["dataset_id"], as_of=agent["dataset_tag"])
         name = evaluate(
@@ -113,7 +151,8 @@ def main() -> None:
             experiment_prefix=f"{agent['agent']}-{sha}",
             metadata={"git_sha": sha, "git_ref": os.environ.get("GITHUB_REF_NAME", "local"),
                       "pr": os.environ.get("PR_NUMBER", ""), "policy_version": policy["version"],
-                      "dataset_tag": agent["dataset_tag"], "tier": registered["tier"]},
+                      "dataset_tag": agent["dataset_tag"], "tier": registered["tier"],
+                      "fingerprint": print_},
         ).experiment_name
     run_ids = [str(r.id) for r in client.list_runs(project_name=name, is_root=True)]
     scores = collect_scores(client, run_ids, hard + soft)
@@ -132,6 +171,7 @@ def main() -> None:
         "agent": agent["agent"], "tier": registered["tier"],
         "decision": "certified" if passed else "blocked",
         "git_sha": sha, "pr": os.environ.get("PR_NUMBER") or None,
+        "fingerprint": print_, "carried_forward": bool(carried),
         "policy_version": policy["version"], "platform_ref": os.environ.get("PANTHEON_REF", "local"),
         "dataset": {"id": registered["dataset_id"], "tag": agent["dataset_tag"]},
         "experiment": {"name": exp.name, "id": str(exp.id), "url": exp.url},
@@ -140,10 +180,10 @@ def main() -> None:
         "checks": checks, "reported": reported,
         "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
     }
+    marks = {"gate": "passed" if passed else "blocked"}
     if passed and args.certify:
-        gated = {c["key"]: c["score"] for c in checks}
-        client.update_project(exp.id, metadata={**(exp.metadata or {}), "certified": "true",
-                                                "scores": json.dumps(gated)})
+        marks |= {"certified": "true", "scores": json.dumps({c["key"]: c["score"] for c in checks})}
+    client.update_project(exp.id, metadata={**(exp.metadata or {}), **marks})
     pathlib.Path("evidence.json").write_text(json.dumps(record, indent=2) + "\n")
     pathlib.Path("evidence.md").write_text(summary(record))
     print(summary(record))
@@ -152,7 +192,10 @@ def main() -> None:
 
 def summary(r: dict) -> str:
     icon = "✅" if r["decision"] == "certified" else "⛔"
+    how = ("Nothing that affects behaviour changed, so the evidence for this fingerprint is carried forward."
+           if r["carried_forward"] else "Full run.")
     lines = [f"### {icon} {r['agent']}: {r['decision']} (tier {r['tier']}, policy {r['policy_version']})", "",
+             f"{how} Fingerprint `{r['fingerprint']}`.", "",
              f"[Experiment]({r['experiment']['url']}) · dataset `{r['dataset']['tag']}` · "
              f"{r['runs']} runs ({r['repetitions']}× repetitions)", "",
              "| check | kind | score | required | certified baseline | runs scored | |",
