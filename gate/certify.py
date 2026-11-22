@@ -8,8 +8,8 @@
 The gate does these steps:
 
 1. It runs the agent on each example in its certification dataset.
-2. It waits for the platform's evaluators. They are bound to the dataset, so an
-   agent's repository cannot remove them.
+2. It waits for the platform's evaluators. They are bound to the dataset, so
+   LangSmith scores each run with them and an agent's repository cannot remove them.
 3. It applies policy.yaml for the agent's risk tier.
 4. It compares the scores with the last certified experiment.
 5. It runs the Harbor suites that the agent's registration lists. Each trial must get the full reward.
@@ -63,10 +63,19 @@ def fingerprint(repo: pathlib.Path, policy: dict, registered: dict) -> str:
     All tracked files in the agent's repository are inputs, except the paths
     that the policy lists under cannot_affect_behaviour. The platform owns that
     list, so a repository cannot reduce what the gate measures.
+
+    A Harbor suite is an input only if the agent's registration lists it.
     """
     tracked = subprocess.run(["git", "ls-files"], cwd=repo, capture_output=True, text=True).stdout.split()
     inert = policy["cannot_affect_behaviour"]
-    mine = [f for f in sorted(tracked) if (repo / f).is_file() and not any(fnmatch.fnmatch(f, g) for g in inert)]
+    suites = registered.get("harbor", [])
+
+    def is_input(f: str) -> bool:
+        if f.startswith("harbor/tasks/"):
+            return f.split("/")[2] in suites
+        return not any(fnmatch.fnmatch(f, g) for g in inert)
+
+    mine = [f for f in sorted(tracked) if (repo / f).is_file() and is_input(f)]
     theirs = ["policy/policy.yaml",
               *sorted(str(f.relative_to(PLATFORM)) for f in (PLATFORM / "evaluators").rglob("*.py"))]
     digest = hashlib.sha256()
@@ -90,21 +99,22 @@ def same_fingerprint(client: Client, dataset_id: str, print_: str) -> str | None
     return None
 
 
-def collect_scores(client: Client, run_ids: list, required: list[str]) -> dict[str, dict]:
-    """Return {feedback key: {run id: score}}.
+def collect_scores(client: Client, experiment: str, required: list[str]) -> tuple[int, dict[str, dict]]:
+    """Return the number of runs in the experiment, and {feedback key: {run id: score}}.
 
-    LangSmith runs the bound evaluators after each run arrives. Poll until each required key has a score
-    for each run, or until the wait time ends.
+    The scores come from each run's feedback statistics. LangSmith runs the bound evaluators after
+    each run arrives, so poll until each required key has a score for each run, or until the wait time ends.
     """
     deadline = time.time() + WAIT_SECONDS
     while True:
+        runs = list(client.list_runs(project_name=experiment, is_root=True))
         scores: dict[str, dict] = {}
-        for i in range(0, len(run_ids), 100):
-            for fb in client.list_feedback(run_ids=run_ids[i:i + 100]):
-                if fb.score is not None:
-                    scores.setdefault(fb.key, {})[str(fb.run_id)] = float(fb.score)
-        if all(len(scores.get(k, {})) == len(run_ids) for k in required) or time.time() > deadline:
-            return scores
+        for run in runs:
+            for key, stats in (run.feedback_stats or {}).items():
+                if stats.get("avg") is not None:
+                    scores.setdefault(key, {})[str(run.id)] = float(stats["avg"])
+        if all(len(scores.get(key, {})) == len(runs) for key in required) or time.time() > deadline:
+            return len(runs), scores
         time.sleep(15)
 
 
@@ -186,13 +196,12 @@ def main() -> None:
                       "dataset_tag": agent["dataset_tag"], "tier": registered["tier"],
                       "fingerprint": print_},
         ).experiment_name
-    run_ids = [str(r.id) for r in client.list_runs(project_name=name, is_root=True)]
-    scores = collect_scores(client, run_ids, hard + soft)
+    runs, scores = collect_scores(client, name, hard + soft)
 
     baseline = certified_baseline(client, registered["dataset_id"])
     prior = (baseline or {}).get("scores", {})
-    checks = [check(k, "hard", scores.get(k, {}), len(run_ids), 1.0, prior.get(k), 0) for k in hard]
-    checks += [check(k, "soft", scores.get(k, {}), len(run_ids), tier["floor"], prior.get(k),
+    checks = [check(k, "hard", scores.get(k, {}), runs, 1.0, prior.get(k), 0) for k in hard]
+    checks += [check(k, "soft", scores.get(k, {}), runs, tier["floor"], prior.get(k),
                      tier["max_regression"]) for k in soft]
     reported = {k: round(sum(v.values()) / len(v), 3) for k, v in sorted(scores.items())
                 if k not in hard + soft}
@@ -201,7 +210,7 @@ def main() -> None:
     stored = json.loads((exp.metadata or {}).get("harbor", "[]"))
     harbor = stored or [harbor_check(repo, suite) for suite in registered.get("harbor", [])]
     checks += harbor
-    passed = bool(run_ids) and all(c["pass"] for c in checks)
+    passed = bool(runs) and all(c["pass"] for c in checks)
 
     record = {
         "agent": agent["agent"], "tier": registered["tier"],
@@ -213,7 +222,7 @@ def main() -> None:
         "dataset": {"id": registered["dataset_id"], "tag": agent["dataset_tag"]},
         "experiment": {"name": exp.name, "id": str(exp.id), "url": exp.url},
         "baseline": baseline and {"name": baseline["name"], "id": baseline["id"]},
-        "runs": len(run_ids), "repetitions": tier["repetitions"],
+        "runs": runs, "repetitions": tier["repetitions"],
         "checks": checks, "reported": reported,
         "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
     }
