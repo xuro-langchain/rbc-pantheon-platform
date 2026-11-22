@@ -1,20 +1,24 @@
-"""The certification gate. Every agent's CI runs this, pinned to a platform release.
+"""The certification gate. Each agent's CI runs this script at a pinned platform release.
 
-It runs the agent over its certification dataset, waits for the platform's
-standard evaluators (bound to the dataset, so an agent repo cannot drop them),
-applies policy.yaml for the agent's tier, compares with the last certified
-experiment, and writes an evidence record. Exit code 1 blocks the merge.
+    python gate/certify.py --agent-repo .                      Run the gate.
+    python gate/certify.py --agent-repo . --certify            On main. A pass becomes the certified baseline.
+    python gate/certify.py --agent-repo . --experiment NAME    Apply the gate to an existing experiment.
+    python gate/certify.py --agent-repo . --force              Do a full run in all conditions.
 
-    python gate/certify.py --agent-repo .               # run and gate
-    python gate/certify.py --agent-repo . --certify     # on main: a pass becomes the baseline
-    python gate/certify.py --agent-repo . --experiment NAME   # re-gate an existing experiment
+The gate does these steps:
 
-A full run costs model calls, so it only happens when something that can change
-the result has changed: the agent's code, prompt, tools, data, dependencies or
-evals, the policy, or the standard evaluators. A change confined to paths the
-policy lists as unable to affect behaviour carries the existing evidence forward.
+1. It runs the agent on each example in its certification dataset.
+2. It waits for the platform's evaluators. They are bound to the dataset, so an
+   agent's repository cannot remove them.
+3. It applies policy.yaml for the agent's risk tier.
+4. It compares the scores with the last certified experiment.
+5. It writes the evidence record. Exit code 1 blocks the merge.
 
-Plain Python, so it runs the same from GitHub Actions, GitLab, Jenkins or a laptop.
+A full run uses model calls. The gate does a full run only when the result can
+change. If an experiment with the same fingerprint has passed, the gate uses
+that evidence again.
+
+The script is plain Python. GitHub Actions, GitLab, Jenkins or a laptop can run it.
 """
 from __future__ import annotations
 
@@ -38,7 +42,7 @@ WAIT_SECONDS = 900
 
 
 def load_env(repo: pathlib.Path) -> None:
-    """Local runs read the repo's .env; in CI the same names come from secrets."""
+    """Read the agent repository's .env file. In CI there is no file, and the secrets supply the same names."""
     env = repo / ".env"
     for line in env.read_text().splitlines() if env.exists() else []:
         key, _, value = line.partition("=")
@@ -52,29 +56,29 @@ def resolve(ref: str):
 
 
 def fingerprint(repo: pathlib.Path, policy: dict, registered: dict) -> str:
-    """A hash of everything that can change the gate's result.
+    """A hash of all the inputs that can change the gate's result.
 
-    Every tracked file in the agent repo counts, except the paths the policy
-    lists as unable to affect behaviour. The platform owns that list, so a repo
-    cannot shrink what gets measured.
+    All tracked files in the agent's repository are inputs, except the paths
+    that the policy lists under cannot_affect_behaviour. The platform owns that
+    list, so a repository cannot reduce what the gate measures.
     """
     tracked = subprocess.run(["git", "ls-files"], cwd=repo, capture_output=True, text=True).stdout.split()
     inert = policy["cannot_affect_behaviour"]
-    mine = [f for f in sorted(tracked) if not any(fnmatch.fnmatch(f, g) for g in inert)]
+    mine = [f for f in sorted(tracked) if (repo / f).is_file() and not any(fnmatch.fnmatch(f, g) for g in inert)]
     theirs = ["policy/policy.yaml",
               *sorted(str(f.relative_to(PLATFORM)) for f in (PLATFORM / "evaluators").rglob("*.py"))]
     digest = hashlib.sha256()
     for root, paths in ((repo, mine), (PLATFORM, theirs)):
         for path in paths:
             digest.update(path.encode() + (root / path).read_bytes())
-    digest.update(json.dumps(registered, sort_keys=True).encode())  # this agent's registration only
-    for var in ("MODEL", "MODEL_ID"):  # a model swap is a behaviour change, wherever it is set
+    digest.update(json.dumps(registered, sort_keys=True).encode())   # Only this agent's registration.
+    for var in ("MODEL", "MODEL_ID"):   # A different model changes behaviour, wherever it is set.
         digest.update(os.environ.get(var, "").encode())
     return digest.hexdigest()[:16]
 
 
 def same_fingerprint(client: Client, dataset_id: str, print_: str) -> str | None:
-    """An experiment that already passed the gate for this exact fingerprint."""
+    """The name of an experiment that passed the gate with this fingerprint, if there is one."""
     experiments = sorted(client.list_projects(reference_dataset_id=dataset_id),
                          key=lambda e: e.start_time, reverse=True)
     for exp in experiments:
@@ -85,7 +89,11 @@ def same_fingerprint(client: Client, dataset_id: str, print_: str) -> str | None
 
 
 def collect_scores(client: Client, run_ids: list, required: list[str]) -> dict[str, dict]:
-    """{feedback key: {run id: score}}. Bound evaluators score server-side, so poll for the required keys."""
+    """Return {feedback key: {run id: score}}.
+
+    LangSmith runs the bound evaluators after each run arrives. Poll until each required key has a score
+    for each run, or until the wait time ends.
+    """
     deadline = time.time() + WAIT_SECONDS
     while True:
         scores: dict[str, dict] = {}
@@ -99,7 +107,7 @@ def collect_scores(client: Client, run_ids: list, required: list[str]) -> dict[s
 
 
 def certified_baseline(client: Client, dataset_id: str) -> dict | None:
-    """The most recent experiment this gate certified."""
+    """The latest experiment that this gate certified."""
     experiments = sorted(client.list_projects(reference_dataset_id=dataset_id),
                          key=lambda e: e.start_time, reverse=True)
     for exp in experiments:
@@ -111,7 +119,7 @@ def certified_baseline(client: Client, dataset_id: str) -> dict | None:
 def check(key: str, kind: str, by_run: dict, runs: int, required: float, prior: float | None,
           max_regression: float) -> dict:
     mean = round(sum(by_run.values()) / len(by_run), 3) if by_run else None
-    complete = len(by_run) == runs  # a check that did not score every run is not evidence
+    complete = len(by_run) == runs   # A check must score all runs. An incomplete check fails.
     if kind == "hard":
         passed = complete and mean == 1.0
     else:
@@ -140,7 +148,8 @@ def main() -> None:
         sys.exit(f"{agent['agent']} is not registered with the platform.")
     registered = registry[agent["agent"]]
     tier = policy["tiers"][registered["tier"]]
-    # The standard set, what the agent's registration adds, and what its repo adds. Nobody can drop a check.
+    # Checks come from three places: the policy, the agent's registration, and the agent's repository.
+    # Each place can add checks. None can remove a check.
     hard = policy["hard_fail"] + registered["hard_fail"]
     soft = policy["soft_fail"] + registered["soft_fail"] + agent.get("soft_fail", [])
     sha = os.environ.get("GITHUB_SHA", "local")[:7]
@@ -154,7 +163,7 @@ def main() -> None:
         examples = client.list_examples(dataset_id=registered["dataset_id"], as_of=agent["dataset_tag"])
         name = evaluate(
             resolve(agent["entrypoint"]), data=examples, evaluators=resolve(agent["evaluators"]),
-            num_repetitions=tier["repetitions"], max_concurrency=4,
+            num_repetitions=tier["repetitions"], max_concurrency=8,
             experiment_prefix=f"{agent['agent']}-{sha}",
             metadata={"git_sha": sha, "git_ref": os.environ.get("GITHUB_REF_NAME", "local"),
                       "pr": os.environ.get("PR_NUMBER", ""), "policy_version": policy["version"],

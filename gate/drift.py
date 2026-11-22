@@ -1,10 +1,11 @@
-"""Drift: production scores against each agent's certified baseline.
+"""The drift check. It compares each agent's production scores with its certified baseline.
 
-The standard evaluators score live traffic through the run rules Terraform
-binds. When a score falls further below the certified baseline than the policy
-tolerates, this opens a recertification issue. It never blocks traffic.
+    python gate/drift.py              Open an issue for each agent that drifted.
+    python gate/drift.py --dry-run    Print the comparison only.
 
-    python gate/drift.py [--dry-run]
+The bound evaluators score production traffic. If a production score is below
+the certified score by more than the policy's tolerance, the script opens a
+recertification issue. It does not block traffic.
 """
 from __future__ import annotations
 

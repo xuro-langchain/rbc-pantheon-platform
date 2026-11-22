@@ -1,12 +1,16 @@
-"""Register agents: turn agents/*.yaml into LangSmith resources.
-
-For each agent this creates, already tagged, a staging project, a production
-project and a certification dataset, so access policies apply from the first
-trace. It then records the agent in the `pantheon-registry` dataset, which the
-registry app reads, and in registry.lock.json, which Terraform and the gate
-read. Idempotent.
+"""Register the agents. This script makes LangSmith resources from agents/*.yaml.
 
     uv run --env-file .env python register.py && (cd terraform && terraform apply)
+
+For each agent, the script makes a staging project, a production project and a
+certification dataset. Each resource gets its tags when it is made, so the
+access policy applies to the first trace.
+
+The script then records each agent in two places:
+- the `pantheon-registry` dataset, which the registry app reads;
+- registry.lock.json, which Terraform and the gate read.
+
+You can run the script again safely. It does not make a resource twice.
 """
 from __future__ import annotations
 
@@ -30,7 +34,7 @@ def call(method: str, path: str, **kw):
 
 
 def tag(key: str, value: str) -> str:
-    """The id of a tag value, creating the key and value if needed."""
+    """Return the ID of a tag value. Make the tag key and the tag value if they do not exist."""
     keys = {k["key"]: k["id"] for k in call("GET", "/workspaces/current/tag-keys")}
     key_id = keys.get(key) or call("POST", "/workspaces/current/tag-keys", json={"key": key})["id"]
     values = {v["value"]: v["id"] for v in call("GET", f"/workspaces/current/tag-keys/{key_id}/tag-values")}
@@ -65,7 +69,7 @@ def register(agent: dict) -> dict:
 
 
 def publish(agents: dict[str, dict]) -> None:
-    """Mirror the registry into LangSmith as a dataset: one example per agent."""
+    """Copy the registry into a LangSmith dataset. Each agent is one example."""
     registry = dataset(REGISTRY, [tag("Data_Classification", "Synthetic")])
     existing = {e["inputs"]["name"]: e["id"] for e in call("GET", "/examples", params={"dataset": registry})}
     for name, agent in agents.items():
