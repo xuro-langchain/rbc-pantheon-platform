@@ -12,7 +12,8 @@ The gate does these steps:
    agent's repository cannot remove them.
 3. It applies policy.yaml for the agent's risk tier.
 4. It compares the scores with the last certified experiment.
-5. It writes the evidence record. Exit code 1 blocks the merge.
+5. It runs the Harbor suites that the agent's registration lists. Each trial must get the full reward.
+6. It writes the evidence record. Exit code 1 blocks the merge.
 
 A full run uses model calls. The gate does a full run only when the result can
 change. If an experiment with the same fingerprint has passed, the gate uses
@@ -32,6 +33,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import tempfile
 import time
 
 import yaml
@@ -116,6 +118,20 @@ def certified_baseline(client: Client, dataset_id: str) -> dict | None:
     return None
 
 
+def harbor_check(repo: pathlib.Path, suite: str) -> dict:
+    """Run one Harbor suite with the agent's own harbor/run.sh. The suite passes if each trial gets the full reward."""
+    jobs = pathlib.Path(tempfile.mkdtemp(prefix="harbor-"))
+    subprocess.run(["harbor/run.sh", suite], cwd=repo, env={**os.environ, "HARBOR_JOBS": str(jobs)}, check=False)
+    results = list(jobs.glob("*/result.json"))
+    stats = next(iter(json.loads(results[0].read_text())["stats"]["evals"].values())) if results else None
+    trials = stats["n_trials"] if stats else 0
+    graded = trials - stats["n_errors"] if stats else 0
+    reward = stats["metrics"][0]["reward"] if stats and stats["metrics"] else None
+    return {"key": f"harbor:{suite}", "kind": "hard", "score": reward, "required": 1.0, "baseline": None,
+            "scored": graded, "of": trials, "pass": bool(trials) and graded == trials and reward == 1.0,
+            "failed_runs": []}
+
+
 def check(key: str, kind: str, by_run: dict, runs: int, required: float, prior: float | None,
           max_regression: float) -> dict:
     mean = round(sum(by_run.values()) / len(by_run), 3) if by_run else None
@@ -126,7 +142,7 @@ def check(key: str, kind: str, by_run: dict, runs: int, required: float, prior: 
         regressed = prior is not None and mean is not None and prior - mean > max_regression
         passed = complete and mean is not None and mean >= required and not regressed
     return {"key": key, "kind": kind, "score": mean, "required": required, "baseline": prior,
-            "scored": len(by_run), "pass": passed,
+            "scored": len(by_run), "of": runs, "pass": passed,
             "failed_runs": [run for run, score in by_run.items() if score < 1][:5]}
 
 
@@ -180,9 +196,13 @@ def main() -> None:
                      tier["max_regression"]) for k in soft]
     reported = {k: round(sum(v.values()) / len(v), 3) for k, v in sorted(scores.items())
                 if k not in hard + soft}
+    exp = client.read_project(project_name=name)
+    # A Harbor suite runs one time for each experiment. Evidence that is used again keeps its Harbor result.
+    stored = json.loads((exp.metadata or {}).get("harbor", "[]"))
+    harbor = stored or [harbor_check(repo, suite) for suite in registered.get("harbor", [])]
+    checks += harbor
     passed = bool(run_ids) and all(c["pass"] for c in checks)
 
-    exp = client.read_project(project_name=name)
     record = {
         "agent": agent["agent"], "tier": registered["tier"],
         "decision": "certified" if passed else "blocked",
@@ -197,7 +217,7 @@ def main() -> None:
         "checks": checks, "reported": reported,
         "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
     }
-    marks = {"gate": "passed" if passed else "blocked"}
+    marks = {"gate": "passed" if passed else "blocked", "harbor": json.dumps(harbor)}
     if passed and args.certify:
         marks |= {"certified": "true", "scores": json.dumps({c["key"]: c["score"] for c in checks})}
     client.update_project(exp.id, metadata={**(exp.metadata or {}), **marks})
@@ -217,12 +237,12 @@ def summary(r: dict) -> str:
              f"{how} Fingerprint `{r['fingerprint']}`.", "",
              f"[Experiment]({r['experiment']['url']}) · dataset `{r['dataset']['tag']}` · "
              f"{r['runs']} runs ({r['repetitions']}× repetitions)", "",
-             "| check | kind | score | required | certified baseline | runs scored | |",
+             "| check | kind | score | required | certified baseline | scored | |",
              "|---|---|---|---|---|---|---|"]
     for c in r["checks"]:
         base = "—" if c["baseline"] is None else c["baseline"]
         lines.append(f"| `{c['key']}` | {c['kind']} fail | {c['score']} | {c['required']} | {base} | "
-                     f"{c['scored']}/{r['runs']} | {'✅' if c['pass'] else '⛔'} |")
+                     f"{c['scored']}/{c['of']} | {'✅' if c['pass'] else '⛔'} |")
     for key, score in r["reported"].items():
         lines.append(f"| `{key}` | reported | {score} | — | — | | |")
     return "\n".join(lines) + "\n"
