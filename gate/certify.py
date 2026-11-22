@@ -206,9 +206,9 @@ def main() -> None:
     reported = {k: round(sum(v.values()) / len(v), 3) for k, v in sorted(scores.items())
                 if k not in hard + soft}
     exp = client.read_project(project_name=name)
-    # A Harbor suite runs one time for each experiment. Evidence that is used again keeps its Harbor result.
-    stored = json.loads((exp.metadata or {}).get("harbor", "[]"))
-    harbor = stored or [harbor_check(repo, suite) for suite in registered.get("harbor", [])]
+    # A Harbor suite runs one time for each experiment. A stored result is used again only if it graded trials.
+    stored = {c["key"]: c for c in json.loads((exp.metadata or {}).get("harbor", "[]")) if c["of"]}
+    harbor = [stored.get(f"harbor:{suite}") or harbor_check(repo, suite) for suite in registered.get("harbor", [])]
     checks += harbor
     passed = bool(runs) and all(c["pass"] for c in checks)
 
