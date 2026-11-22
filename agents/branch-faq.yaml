@@ -1,0 +1,5 @@
+name: branch-faq
+description: Answers branch staff questions about products, fees and procedures.
+owner: retail-banking-ai
+source: assist-builder/branch-faq   # built in the no-code builder; its config lives in the platform's builder repo
+tier: 3                          # internal, informational

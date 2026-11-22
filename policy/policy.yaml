@@ -3,8 +3,8 @@
 version: 2026.10.1
 
 # Hard fails: deterministic rule violations. One failing run blocks, at every tier.
+# These are the standard set, for every agent; an agent's registration adds its own.
 hard_fail:
-  - memo_well_formed
   - no_personal_data
 
 # Soft fails: judged or statistical scores, held to the tier's floor and to the
