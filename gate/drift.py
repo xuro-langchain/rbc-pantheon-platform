@@ -24,12 +24,11 @@ PLATFORM = pathlib.Path(__file__).resolve().parents[1]
 
 def production_scores(client: Client, project_id: str, days: int) -> dict[str, float]:
     since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
-    runs = [r.id for r in client.list_runs(project_id=project_id, is_root=True, start_time=since)]
     scores: dict[str, list[float]] = {}
-    for i in range(0, len(runs), 100):
-        for fb in client.list_feedback(run_ids=runs[i:i + 100]):
-            if fb.score is not None:
-                scores.setdefault(fb.key, []).append(float(fb.score))
+    for run in client.list_runs(project_id=project_id, is_root=True, start_time=since):
+        for key, stats in (run.feedback_stats or {}).items():
+            if stats.get("avg") is not None:
+                scores.setdefault(key, []).append(float(stats["avg"]))
     return {k: round(sum(v) / len(v), 3) for k, v in scores.items()}
 
 
