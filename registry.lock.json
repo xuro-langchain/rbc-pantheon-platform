@@ -1,6 +1,26 @@
 {
+  "branch-faq": {
+    "name": "branch-faq",
+    "description": "Answers branch staff questions about products, fees and procedures.",
+    "owner": "retail-banking-ai",
+    "source": "assist-builder/branch-faq",
+    "tier": 3,
+    "hard_fail": [],
+    "soft_fail": [],
+    "precert_project_id": "85d48ebf-9f56-4129-a948-6977a71006ff",
+    "production_project_id": "62337e64-be86-406e-9315-74e4bc11ccd4",
+    "dataset_id": "b77c7caf-b174-443d-b807-f051674d0074"
+  },
   "credit-memo": {
+    "name": "credit-memo",
+    "description": "Drafts commercial credit memos for credit committee.",
+    "owner": "commercial-banking-ai",
+    "source": "github.com/xuro-langchain/rbc-credit-memo-agent",
     "tier": 1,
+    "hard_fail": [
+      "memo_well_formed"
+    ],
+    "soft_fail": [],
     "precert_project_id": "88e6bcf3-adef-4e82-8ee1-4a3fe2ffdd99",
     "production_project_id": "f9600162-7579-4d2b-aa16-bc8bc0bdbbd7",
     "dataset_id": "b2668a99-73e6-4541-8e34-e6670fc8b4c3"

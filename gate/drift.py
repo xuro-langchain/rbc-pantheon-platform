@@ -15,6 +15,7 @@ import pathlib
 import subprocess
 
 import yaml
+from certify import certified_baseline
 from langsmith import Client
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[1]
@@ -31,13 +32,6 @@ def production_scores(client: Client, project_id: str, days: int) -> dict[str, f
     return {k: round(sum(v) / len(v), 3) for k, v in scores.items()}
 
 
-def certified(client: Client, dataset_id: str) -> dict[str, float] | None:
-    for exp in client.list_projects(reference_dataset_id=dataset_id, sort_by_desc=True):
-        if (exp.metadata or {}).get("certified") == "true":
-            return json.loads(exp.metadata["scores"])
-    return None
-
-
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
@@ -45,7 +39,7 @@ def main() -> None:
     drift = yaml.safe_load((PLATFORM / "policy/policy.yaml").read_text())["drift"]
     client = Client()
     for name, reg in json.loads((PLATFORM / "registry.lock.json").read_text()).items():
-        base = certified(client, reg["dataset_id"])
+        base = (certified_baseline(client, reg["dataset_id"]) or {}).get("scores")
         live = production_scores(client, reg["production_project_id"], drift["window_days"])
         if not base:
             print(f"{name}: never certified; {live}")

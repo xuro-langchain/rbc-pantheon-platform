@@ -51,7 +51,7 @@ def resolve(ref: str):
     return getattr(importlib.import_module(module), name)
 
 
-def fingerprint(repo: pathlib.Path, policy: dict) -> str:
+def fingerprint(repo: pathlib.Path, policy: dict, registered: dict) -> str:
     """A hash of everything that can change the gate's result.
 
     Every tracked file in the agent repo counts, except the paths the policy
@@ -61,12 +61,13 @@ def fingerprint(repo: pathlib.Path, policy: dict) -> str:
     tracked = subprocess.run(["git", "ls-files"], cwd=repo, capture_output=True, text=True).stdout.split()
     inert = policy["cannot_affect_behaviour"]
     mine = [f for f in sorted(tracked) if not any(fnmatch.fnmatch(f, g) for g in inert)]
-    theirs = ["policy/policy.yaml", *sorted(f"evaluators/standard/{f.name}"
-                                            for f in (PLATFORM / "evaluators/standard").glob("*.py"))]
+    theirs = ["policy/policy.yaml",
+              *sorted(str(f.relative_to(PLATFORM)) for f in (PLATFORM / "evaluators").rglob("*.py"))]
     digest = hashlib.sha256()
     for root, paths in ((repo, mine), (PLATFORM, theirs)):
         for path in paths:
             digest.update(path.encode() + (root / path).read_bytes())
+    digest.update(json.dumps(registered, sort_keys=True).encode())  # this agent's registration only
     for var in ("MODEL", "MODEL_ID"):  # a model swap is a behaviour change, wherever it is set
         digest.update(os.environ.get(var, "").encode())
     return digest.hexdigest()[:16]
@@ -139,12 +140,13 @@ def main() -> None:
         sys.exit(f"{agent['agent']} is not registered with the platform.")
     registered = registry[agent["agent"]]
     tier = policy["tiers"][registered["tier"]]
-    hard = policy["hard_fail"]
-    soft = policy["soft_fail"] + agent.get("soft_fail", [])  # a repo may add checks, never drop them
+    # The standard set, what the agent's registration adds, and what its repo adds. Nobody can drop a check.
+    hard = policy["hard_fail"] + registered["hard_fail"]
+    soft = policy["soft_fail"] + registered["soft_fail"] + agent.get("soft_fail", [])
     sha = os.environ.get("GITHUB_SHA", "local")[:7]
 
     client = Client()
-    print_ = fingerprint(repo, policy)
+    print_ = fingerprint(repo, policy, registered)
     carried = None if args.force or args.experiment else same_fingerprint(client, registered["dataset_id"], print_)
     if args.experiment or carried:
         name = args.experiment or carried
@@ -176,7 +178,8 @@ def main() -> None:
         "agent": agent["agent"], "tier": registered["tier"],
         "decision": "certified" if passed else "blocked",
         "git_sha": sha, "pr": os.environ.get("PR_NUMBER") or None,
-        "fingerprint": print_, "carried_forward": bool(carried),
+        "fingerprint": print_,
+        "evidence": "carried forward" if carried else "re-gated" if args.experiment else "full run",
         "policy_version": policy["version"], "platform_ref": os.environ.get("PANTHEON_REF", "local"),
         "dataset": {"id": registered["dataset_id"], "tag": agent["dataset_tag"]},
         "experiment": {"name": exp.name, "id": str(exp.id), "url": exp.url},
@@ -197,8 +200,10 @@ def main() -> None:
 
 def summary(r: dict) -> str:
     icon = "✅" if r["decision"] == "certified" else "⛔"
-    how = ("Nothing that affects behaviour changed, so the evidence for this fingerprint is carried forward."
-           if r["carried_forward"] else "Full run.")
+    how = {"full run": "Full run.",
+           "re-gated": "An existing experiment, gated again.",
+           "carried forward": "Nothing that affects behaviour changed, so the evidence for this fingerprint "
+                              "is carried forward."}[r["evidence"]]
     lines = [f"### {icon} {r['agent']}: {r['decision']} (tier {r['tier']}, policy {r['policy_version']})", "",
              f"{how} Fingerprint `{r['fingerprint']}`.", "",
              f"[Experiment]({r['experiment']['url']}) · dataset `{r['dataset']['tag']}` · "

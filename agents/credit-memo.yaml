@@ -1,9 +1,7 @@
-# Registered by the platform team when an agent enters certification.
+# One file per agent in certification. `register.py` turns it into LangSmith resources.
 name: credit-memo
+description: Drafts commercial credit memos for credit committee.
 owner: commercial-banking-ai
-repo: xuro-langchain/rbc-credit-memo-agent
-tier: 1                        # credit decisions
-projects:
-  precert: credit-memo-precert # synthetic traffic, readable by evaluators
-  production: credit-memo-prod # real borrowers: Data_Classification=Sensitive
-dataset: credit-memo-certification
+source: github.com/xuro-langchain/rbc-credit-memo-agent
+tier: 1                          # decisions about customers
+hard_fail: [memo_well_formed]    # from evaluators/library, on top of the standard set

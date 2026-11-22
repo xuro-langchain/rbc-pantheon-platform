@@ -1,30 +1,49 @@
-# Standard evaluators, bound to every registered agent. Binding to the dataset
-# means every certification experiment is scored by them whatever the agent
-# repo's CI passes; binding to the projects means live traffic is too.
-
-resource "langsmith_evaluator" "standard" {
-  for_each       = local.standard
-  name           = each.key
-  type           = "code"
-  code_evaluator = { language = "python", code = each.value }
-}
+# Evaluators, bound centrally. The standard set scores every registered agent;
+# an agent opts into type-specific ones from the library in its registration.
+# Binding to the certification dataset means every experiment is scored
+# whatever the agent's CI passes; binding to the projects means live traffic is too.
 
 locals {
+  sources = merge([
+    for dir in ["standard", "library"] : {
+      for f in fileset("${path.module}/../evaluators/${dir}", "*.py") :
+      trimsuffix(f, ".py") => { dir = dir, code = file("${path.module}/../evaluators/${dir}/${f}") }
+    }
+  ]...)
+  standard = [for name, source in local.sources : name if source.dir == "standard"]
+
+  targets = { dataset = "dataset_id", precert = "precert_project_id", production = "production_project_id" }
   bindings = merge([
-    for agent, ids in local.agents : {
-      for pair in setproduct(keys(local.standard), ["dataset", "precert", "production"]) :
-      "${agent}/${pair[0]}/${pair[1]}" => { agent = agent, evaluator = pair[0], target = pair[1], ids = ids }
+    for agent, entry in local.agents : {
+      for pair in setproduct(concat(local.standard, entry.hard_fail), keys(local.targets)) :
+      "${agent}/${pair[0]}/${pair[1]}" => { agent = agent, evaluator = pair[0], target = pair[1], entry = entry }
     }
   ]...)
 }
 
-resource "langsmith_run_rule" "standard" {
+resource "langsmith_evaluator" "this" {
+  for_each       = local.sources
+  name           = each.key
+  type           = "code"
+  code_evaluator = { language = "python", code = each.value.code }
+}
+
+resource "langsmith_run_rule" "binding" {
   for_each      = local.bindings
   display_name  = "pantheon: ${each.value.evaluator} (${each.value.agent}, ${each.value.target})"
-  evaluator_id  = langsmith_evaluator.standard[each.value.evaluator].id
+  evaluator_id  = langsmith_evaluator.this[each.value.evaluator].id
   sampling_rate = 1
   filter        = "eq(is_root, true)"
-  dataset_id    = each.value.target == "dataset" ? each.value.ids.dataset_id : null
-  session_id = (each.value.target == "precert" ? each.value.ids.precert_project_id :
-  each.value.target == "production" ? each.value.ids.production_project_id : null)
+  dataset_id    = each.value.target == "dataset" ? each.value.entry.dataset_id : null
+  session_id    = each.value.target == "dataset" ? null : each.value.entry[local.targets[each.value.target]]
+}
+
+# The same resources under their earlier names: move them, don't recreate them.
+moved {
+  from = langsmith_evaluator.standard
+  to   = langsmith_evaluator.this
+}
+moved {
+  from = langsmith_run_rule.standard
+  to   = langsmith_run_rule.binding
 }
