@@ -1,0 +1,21 @@
+# Certification policy. Owned by the platform team. An agent repo may add checks
+# of its own (soft_fail in agent.yaml); it can never drop or loosen these.
+version: 2026.10.1
+
+# Hard fails: deterministic rule violations. One failing run blocks, at every tier.
+hard_fail:
+  - memo_well_formed
+  - no_personal_data
+
+# Soft fails: judged or statistical scores, held to the tier's floor and to the
+# certified baseline.
+soft_fail: []
+
+tiers:
+  1: {floor: 0.95, max_regression: 0.02, repetitions: 3}   # decisions about customers
+  2: {floor: 0.90, max_regression: 0.05, repetitions: 2}
+  3: {floor: 0.80, max_regression: 0.10, repetitions: 1}
+
+# Drift: a production score falling this far below the certified baseline opens
+# a recertification issue. It never blocks traffic.
+drift: {window_days: 7, tolerance: 0.05}

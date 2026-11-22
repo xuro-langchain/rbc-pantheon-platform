@@ -1,0 +1,23 @@
+name: certify
+description: Run the platform's certification gate against the calling agent repo.
+inputs:
+  certify:
+    description: Record a passing run as the new certified baseline (main only).
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v6
+    - shell: bash
+      run: uv sync --frozen
+    - name: Certify
+      shell: bash
+      env:
+        PANTHEON_REF: ${{ github.action_ref }}
+      # The gate ships with this action, so the caller needs no access to the platform repo itself.
+      run: |
+        uv run --with "pyyaml>=6" python "$GITHUB_ACTION_PATH/../../../gate/certify.py" --agent-repo . \
+          ${{ inputs.certify == 'true' && '--certify' || '' }}
+    - if: always()
+      shell: bash
+      run: test -f evidence.md && cat evidence.md >> "$GITHUB_STEP_SUMMARY" || true

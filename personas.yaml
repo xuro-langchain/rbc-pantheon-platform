@@ -1,0 +1,10 @@
+# Who holds which certification role in the workspace.
+#
+# In production the identity provider owns this: IdP groups sync to LangSmith
+# user groups over SCIM, and a trace_reviewer grant is a time-boxed group
+# membership approved and expired there. Here, moving an email between lists
+# and applying is the same change by hand.
+agent_owner: []
+evaluator:
+  - person@example.com
+trace_reviewer: []

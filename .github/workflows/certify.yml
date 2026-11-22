@@ -1,0 +1,33 @@
+# The certification gate, published by the platform team. Agent repos call it
+# with one `uses:` line, and a branch ruleset makes it a required check.
+name: certify
+
+on:
+  workflow_call:
+    secrets:
+      LANGSMITH_API_KEY: {required: true}
+      OPENAI_API_KEY: {required: true}
+
+jobs:
+  certify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions: {contents: read, pull-requests: write}
+    env:
+      LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+      LANGSMITH_WORKSPACE_ID: ${{ vars.LANGSMITH_WORKSPACE_ID }}
+      LANGSMITH_TRACING: "true"
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      OPENAI_BASE_URL: https://gateway.smith.langchain.com/openai/v1
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: xuro-langchain/rbc-pantheon-platform/.github/actions/certify@v1
+        with:
+          certify: ${{ github.ref == 'refs/heads/main' }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: evidence-record, path: evidence.json, if-no-files-found: ignore}
+      - if: always() && github.event_name == 'pull_request'
+        uses: marocchino/sticky-pull-request-comment@v2
+        with: {header: certification, path: evidence.md}

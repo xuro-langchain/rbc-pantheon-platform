@@ -1,0 +1,24 @@
+# This file is maintained automatically by "terraform init".
+# Manual edits may be lost in future updates.
+
+provider "registry.terraform.io/langchain-ai/langsmith" {
+  version     = "0.0.20"
+  constraints = "~> 0.0.20"
+  hashes = [
+    "h1:nRLskKJ30M6gWhdGcunaAFvkl60OZb2WYr4TLbAIs0w=",
+    "zh:04e89fe341e5f599b705dd42a04fbb3ceea6ebd35b3620d1db6235437f04133d",
+    "zh:171a6a1d49e89f99f43ad5162094fa61a1a917f9caf32514b514496ae4bf85c4",
+    "zh:2791dd29ae12b4508f33f7278c9383fd5e6bc915fa9888df30b331577a2d6cd8",
+    "zh:280e0ea7dc2149cbaeb7ad11f01b769e5de08912086a642b05d0604a6a7a21ce",
+    "zh:44da16c6c7bf9e99432cfb15aaae9531c3b34f14ea2d013148213bf018fbf401",
+    "zh:601bf2bc87bb3c5b1656e85b89b15fa5483a5c302ba8a80577a6e46488658b1c",
+    "zh:6b667cfe67c27d3cc0ad5968c94453f8b52219776a0687436e552df05748547c",
+    "zh:86a7a09e493010ff829f8953fd0679aa6e22de4e71afe32ccef46e19bcb945a2",
+    "zh:917fc1c8c84a66d1aec403c0157392ace7414a102403002b8a385730bbd19611",
+    "zh:c3179c98b718020d9ae3e1d76addf68548a7596c5f63b146c2e7847e26c501f0",
+    "zh:d5000a8ba0a17c4b4c2cec8d4034b20ad7d55201d95c021054488898a15a6e30",
+    "zh:d952523040cc58754e9f4437329348e5a78e3c08a1173157e2f5f6b06eb11f25",
+    "zh:e92fb8d55732f4992371cada5df77af347e88720375f3560abba0061762dfcad",
+    "zh:f26e0763dbe6a6b2195c94b44696f2110f7f55433dc142839be16b9697fa5597",
+  ]
+}
