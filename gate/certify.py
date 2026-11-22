@@ -10,9 +10,9 @@ experiment, and writes an evidence record. Exit code 1 blocks the merge.
     python gate/certify.py --agent-repo . --experiment NAME   # re-gate an existing experiment
 
 A full run costs model calls, so it only happens when something that can change
-the result has changed: the agent's behaviour (the paths agent.yaml lists), its
-evals, the policy, or the standard evaluators. Otherwise the evidence for that
-exact fingerprint is carried forward.
+the result has changed: the agent's code, prompt, tools, data, dependencies or
+evals, the policy, or the standard evaluators. A change confined to paths the
+policy lists as unable to affect behaviour carries the existing evidence forward.
 
 Plain Python, so it runs the same from GitHub Actions, GitLab, Jenkins or a laptop.
 """
@@ -51,11 +51,16 @@ def resolve(ref: str):
     return getattr(importlib.import_module(module), name)
 
 
-def fingerprint(repo: pathlib.Path, agent: dict) -> str:
-    """A hash of everything that can change the gate's result."""
+def fingerprint(repo: pathlib.Path, policy: dict) -> str:
+    """A hash of everything that can change the gate's result.
+
+    Every tracked file in the agent repo counts, except the paths the policy
+    lists as unable to affect behaviour. The platform owns that list, so a repo
+    cannot shrink what gets measured.
+    """
     tracked = subprocess.run(["git", "ls-files"], cwd=repo, capture_output=True, text=True).stdout.split()
-    globs = agent.get("behaviour", ["*"]) + ["agent.yaml", "evals/*"]
-    mine = [f for f in sorted(tracked) if any(fnmatch.fnmatch(f, g) for g in globs)]
+    inert = policy["cannot_affect_behaviour"]
+    mine = [f for f in sorted(tracked) if not any(fnmatch.fnmatch(f, g) for g in inert)]
     theirs = ["policy/policy.yaml", *sorted(f"evaluators/standard/{f.name}"
                                             for f in (PLATFORM / "evaluators/standard").glob("*.py"))]
     digest = hashlib.sha256()
@@ -139,7 +144,7 @@ def main() -> None:
     sha = os.environ.get("GITHUB_SHA", "local")[:7]
 
     client = Client()
-    print_ = fingerprint(repo, agent)
+    print_ = fingerprint(repo, policy)
     carried = None if args.force or args.experiment else same_fingerprint(client, registered["dataset_id"], print_)
     if args.experiment or carried:
         name = args.experiment or carried

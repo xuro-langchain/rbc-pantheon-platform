@@ -19,3 +19,14 @@ tiers:
 # Drift: a production score falling this far below the certified baseline opens
 # a recertification issue. It never blocks traffic.
 drift: {window_days: 7, tolerance: 0.05}
+
+# A change confined to these paths cannot change what an agent does, so the gate
+# carries its certification forward instead of spending a full run. Everything
+# else in an agent repo counts: code, prompts, tools, data, dependencies, evals.
+cannot_affect_behaviour:
+  - "*.md"
+  - "docs/*"
+  - "tests/*"
+  - ".github/*"
+  - ".gitignore"
+  - ".env.example"
