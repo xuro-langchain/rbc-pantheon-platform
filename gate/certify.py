@@ -40,7 +40,7 @@ import yaml
 from langsmith import Client, evaluate
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[1]
-WAIT_SECONDS = 900
+WAIT_SECONDS = int(os.environ.get("GATE_WAIT_SECONDS", 900))   # How long to wait for LangSmith to score the runs.
 
 
 def load_env(repo: pathlib.Path) -> None:
