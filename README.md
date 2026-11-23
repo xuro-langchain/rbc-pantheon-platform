@@ -110,13 +110,22 @@ Each hard fail that an evaluator scores in an agent's Production environment has
 - An alert fires when the mean score over the window falls below 1.0 minus the policy's drift tolerance. The gate certifies a hard fail only at 1.0, so this is the certified score minus the tolerance. With the policy's values, an alert fires when the mean over 15 minutes is below 0.95.
 - The window is `alerts.window_minutes` in the policy. LangSmith allows 1 to 60 minutes.
 - A check that only a Harbor verifier scores has no score in Production, so it has no alert.
-- Each alert that fires writes one run to the `pantheon-alerts` project in the same workspace. The run's name says which check fell, for which agent. So the alerts are in one list in LangSmith, and the agent registry app links to it. LangSmith doesn't accept an alert without a notification, and this run is the notification.
+- An alert must notify someone. Each alert sends an email through the HTTP API of an email provider. The default is SendGrid, and the sender address must be verified there. Send the email to the people who act on a production score, for example the compliance reviewers. `instructor/setup.sh` reads these from `credit-memo-agent/.env`:
+
+  ```bash
+  ALERT_EMAIL_TO=<one address, or several with commas between them>
+  ALERT_EMAIL_FROM=<a sender address that the email provider has verified>
+  ALERT_EMAIL_API_KEY=<the email provider's API key>
+  ```
+
 - To send each alert to a second place, for example a Slack channel, put the webhook URL in an environment variable and give Terraform the name of that variable:
 
   ```bash
   export LANGSMITH_ALERTS_WEBHOOK_URL=<the webhook URL>
   export TF_VAR_alert_webhook_url_env=LANGSMITH_ALERTS_WEBHOOK_URL
   ```
+
+- With no email settings and no webhook, Terraform makes no alerts. LangSmith doesn't accept an alert that notifies nobody.
 
 The nightly drift check and the alerts look at the same scores. The drift check compares 7 days with the certified baseline and opens an issue. An alert looks at minutes and notifies people. The agent registry app shows the alert next to each check that has one. LangSmith's API doesn't say if an alert is firing, so the app doesn't show that.
 
