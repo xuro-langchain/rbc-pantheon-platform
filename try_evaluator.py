@@ -9,8 +9,13 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import pathlib
+import sys
 
 from langsmith import Client
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "gate"))
+from experiments import query_runs  # noqa: E402
 
 
 def main() -> None:
@@ -24,8 +29,10 @@ def main() -> None:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
+    client = Client()
+    project = client.read_project(project_name=args.project)
     scores: dict[str, list[tuple[str, float]]] = {}
-    for run in Client().list_runs(project_name=args.project, is_root=True, limit=args.limit):
+    for run in query_runs(client, project.id, ["ID", "INPUTS", "OUTPUTS"], limit=args.limit, is_root=True):
         if not run.outputs:
             continue
         for key, score in module.perform_eval({"inputs": run.inputs, "outputs": run.outputs}).items():
