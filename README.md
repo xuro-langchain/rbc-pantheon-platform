@@ -32,7 +32,7 @@ The policy sorts failures into three kinds, because each calls for a different r
 | `evaluators/proposed/` | Evaluators a team has proposed by pull request. |
 | `terraform/` | Roles, the access policy, role assignments, evaluator bindings, review automations, the judge model and the CI key. |
 | `trace_access.py` | The one access policy Terraform can't create yet: reviewers read only the quality-assurance sample. |
-| `gate/certify.py` | The gate. It's plain Python, so any CI system can run it. |
+| `gate/certify.py` | The gate. It's plain Python, so any CI system can run it. It certifies an agent on a dataset or on a Harbor suite. |
 | `gate/drift.py` | The nightly drift check. |
 | `agent-registry/` | The registry as a [Custom App](https://docs.langchain.com/langsmith/custom-apps) in LangSmith. |
 | `.github/` | The gate as a reusable workflow, and the drift schedule. |
@@ -53,6 +53,17 @@ The policy sorts failures into three kinds, because each calls for a different r
    The gate runs the agent on every example in its certification dataset, waits for LangSmith to score every run, and applies the policy for the agent's tier. It then writes the evidence record: the decision, the policy version, the dataset version, each check with its score, and the runs that failed.
 4. **Watch production.** The same evaluators score production traffic, and `gate/drift.py` compares those scores with the certified baseline every night.
 5. **Send failures to a person.** An agent can list checks under `review` in its registration. `register.py` creates a review queue for the agent, and Terraform adds an [automation](https://docs.langchain.com/langsmith/rules) that puts each sampled production run that fails one of those checks in the queue.
+
+### An agent that is certified on Harbor
+
+Some agents have no dataset of questions and answers. A coding agent is one: many patches are correct, so there's nothing to compare an answer with. Such an agent is certified on a [Harbor](https://docs.langchain.com/langsmith/harbor) suite instead.
+
+- The agent's file in its repository has no `entrypoint`. Its registration lists the suite under `harbor`, the suite's dataset under `dataset`, and the verifier's checks under `hard_fail`.
+- The gate runs the suite, one time for each repetition its tier requires. Each trial runs in its own sandbox, and a verifier grades what the agent left behind.
+- Harbor records the job in LangSmith as an experiment: a trial is a run, and each of the verifier's checks is a feedback score. So the rest of the gate is unchanged. It reads the scores, applies the policy, keeps the fingerprint on the experiment, and writes the same evidence record.
+- The platform's standard evaluators are bound to that dataset too, so they score Harbor trials like any other run.
+
+`creditlib-maintainer` is certified this way. It shares a repository with `credit-memo`, so each registration says which paths are its own (`paths` or `ignores`), and a change to one agent doesn't re-certify the other.
 
 ### When the gate does a full run
 
