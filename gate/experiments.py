@@ -10,6 +10,7 @@ import os
 import time
 
 from langsmith import Client
+from langsmith.utils import LangSmithRateLimitError
 
 WAIT_SECONDS = int(os.environ.get("GATE_WAIT_SECONDS", 900))   # How long to wait for LangSmith to score the runs.
 
@@ -36,6 +37,17 @@ def certified_baseline(client: Client, dataset_id: str) -> dict | None:
     return None
 
 
+def root_runs(client: Client, experiment: str) -> list:
+    """The runs of an experiment. LangSmith limits how often a key can ask, and many gates
+    can run at the same time, so wait and ask again when it says that the limit is reached."""
+    for wait in (10, 30, 60):
+        try:
+            return list(client.list_runs(project_name=experiment, is_root=True))
+        except LangSmithRateLimitError:
+            time.sleep(wait)
+    return list(client.list_runs(project_name=experiment, is_root=True))
+
+
 def collect_scores(client: Client, experiment: str, required: list[str]) -> tuple[int, dict[str, dict]]:
     """Return the number of runs in the experiment, and {feedback key: {run id: score}}.
 
@@ -45,7 +57,7 @@ def collect_scores(client: Client, experiment: str, required: list[str]) -> tupl
     """
     deadline = time.time() + WAIT_SECONDS
     while True:
-        runs = list(client.list_runs(project_name=experiment, is_root=True))
+        runs = root_runs(client, experiment)
         scores: dict[str, dict] = {}
         for run in runs:
             for key, stats in (run.feedback_stats or {}).items():
