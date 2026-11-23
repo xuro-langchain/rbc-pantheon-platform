@@ -7,7 +7,17 @@ import { EmptyState } from '@langchain/macaw-components/EmptyState';
 import { ErrorState } from '@langchain/macaw-components/ErrorState';
 import { SkeletonRows } from '@langchain/macaw-components/Skeleton';
 import { Text } from '@langchain/macaw-components/Text';
-import { approve, drifted, DRIFT_WINDOW_DAYS, loadRegistry, type Alert, type Certification, type Entry } from './registry';
+import {
+  approve,
+  drifted,
+  DRIFT_WINDOW_DAYS,
+  firedAlerts,
+  loadRegistry,
+  type Alert,
+  type Certification,
+  type Entry,
+  type Fired,
+} from './registry';
 
 const TIER = {
   1: { label: 'Tier 1 · customer decisions', color: 'error' },
@@ -17,9 +27,13 @@ const TIER = {
 
 export function App({ metadata }: { data: unknown; metadata?: RenderMetadata }) {
   const [entries, setEntries] = useState<Entry[] | null>(null);
+  const [fired, setFired] = useState<Fired[]>([]);
   const [error, setError] = useState<string | null>(null);
 
-  const load = () => loadRegistry().then(setEntries, (e) => setError(reason(e)));
+  const load = () => {
+    loadRegistry().then(setEntries, (e) => setError(reason(e)));
+    firedAlerts().then(setFired);
+  };
   useEffect(() => {
     load();
   }, []);
@@ -39,7 +53,7 @@ export function App({ metadata }: { data: unknown; metadata?: RenderMetadata }) 
           compares with the certified build. If an agent's tier needs approval, a certified build goes to
           Production after a person approves it here. Scores are the share of runs that pass. Production scores
           cover the last {DRIFT_WINDOW_DAYS} days. A check that falls below its certified score raises an alert
-          here. You see what your role allows, and a score never needs trace content.
+          here, and so does each alert that LangSmith fired. You see what your role allows, and a score never needs trace content.
         </Text>
       </header>
 
@@ -55,6 +69,7 @@ export function App({ metadata }: { data: unknown; metadata?: RenderMetadata }) 
             <Summary label="Latest change blocked" value={blocked} />
             <Summary label="Agents with an alert" value={drifting} />
           </div>
+          <FiredAlerts fired={fired} />
           <Alerts entries={entries} />
           {entries.map((entry) => (
             <AgentCard key={entry.agent.id} entry={entry} workspaceId={metadata?.workspaceId} onApproved={load} />
@@ -62,6 +77,27 @@ export function App({ metadata }: { data: unknown; metadata?: RenderMetadata }) 
         </>
       )}
     </main>
+  );
+}
+
+// The alerts that LangSmith fired, newest first. Each one is a LangSmith alert on an agent's Production
+// environment (the project's Alerts page lists them).
+function FiredAlerts({ fired }: { fired: Fired[] }) {
+  if (fired.length === 0) return null;
+  return (
+    <Card intent="neutral" className="flex flex-col gap-space-2 border-l-4 border-l-error">
+      <Text variant="sm" className="font-medium">
+        Alerts that LangSmith fired
+      </Text>
+      {fired.map((alert) => (
+        <Text key={alert.id} variant="sm">
+          <span className="text-tertiary">{new Date(alert.at).toLocaleString()}</span> ·{' '}
+          <span className="font-medium">{alert.agent}</span>: the mean of{' '}
+          <span className="font-mono text-xs">{alert.check}</span> over {alert.windowMinutes} minutes in Production
+          was below {percent(alert.below)}.
+        </Text>
+      ))}
+    </Card>
   );
 }
 
@@ -73,7 +109,7 @@ function Alerts({ entries }: { entries: Entry[] }) {
   return (
     <Card intent="neutral" className="flex flex-col gap-space-2 border-l-4 border-l-error">
       <Text variant="sm" className="font-medium">
-        {alerts.length === 1 ? '1 alert' : `${alerts.length} alerts`}
+        {alerts.length === 1 ? '1 check below its certified score' : `${alerts.length} checks below their certified scores`}
       </Text>
       {alerts.map(({ entry, check }) => {
         const live = entry.production.scores[check];

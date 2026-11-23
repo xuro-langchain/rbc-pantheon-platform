@@ -197,6 +197,26 @@ export async function approve(experimentId: string): Promise<void> {
   });
 }
 
+// An alert that LangSmith fired. A LangSmith alert keeps no record of itself, so each alert adds a row
+// to the alert log, the dataset `pantheon-alerts` (terraform/alerts.tf). The row's creation time is when it fired.
+export type Fired = { id: string; agent: string; check: string; below: number; windowMinutes: number; at: string };
+type LogRow = { id: string; created_at: string; inputs: { agent: string; check: string; below: number; window_minutes: number } };
+
+// The latest alerts, newest first. A viewer who cannot read the alert log sees none.
+export async function firedAlerts(): Promise<Fired[]> {
+  const [log] = await get<{ id: string }[]>('/api/v1/datasets', { name: 'pantheon-alerts' }).catch(() => []);
+  if (!log) return [];
+  const rows = await get<LogRow[]>('/api/v1/examples', { dataset: log.id, order: 'recently_created', limit: '10' }).catch(() => []);
+  return rows.map(({ id, created_at, inputs }) => ({
+    id,
+    agent: inputs.agent,
+    check: inputs.check,
+    below: inputs.below,
+    windowMinutes: inputs.window_minutes,
+    at: created_at,
+  }));
+}
+
 export async function loadRegistry(): Promise<Entry[]> {
   const { items } = await get<{ items: LangSmithAgent[] }>('/api/v1/agents', { page_size: '100' });
   const entries: Entry[] = [];
