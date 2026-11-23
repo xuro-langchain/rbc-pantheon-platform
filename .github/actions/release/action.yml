@@ -1,0 +1,37 @@
+name: release
+description: >-
+  Ask the platform if the agent's latest certified build can go to Production.
+  After the deploy, run the action again with `deployed` to record it.
+outputs:
+  deploy:
+    description: >-
+      "true" if the latest certified build is approved and is not in Production. A caller deploys on "true".
+    value: ${{ steps.release.outputs.deploy }}
+  commit:
+    description: The commit to deploy. It is the commit on main that the gate certified.
+    value: ${{ steps.release.outputs.commit }}
+  experiment:
+    description: The experiment of the build. Pass it back as `deployed` after the deploy.
+    value: ${{ steps.release.outputs.experiment }}
+inputs:
+  agent-file:
+    description: The agent's file in the calling repository.
+    default: agent.yaml
+  deployed:
+    description: The experiment of the build that the caller deployed to Production. Set it only after the deploy.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v6
+    - id: release
+      shell: bash
+      env:
+        AGENT_FILE: ${{ inputs.agent-file }}
+        DEPLOYED: ${{ inputs.deployed }}
+      # The check ships with this action and runs on the platform's own locked dependencies.
+      # So the caller needs no access to the platform repo, and the agent's dependencies are not installed.
+      run: |
+        platform="$GITHUB_ACTION_PATH/../../.."
+        uv run --project "$platform" --frozen --no-dev python "$platform/gate/release.py" --agent-repo . \
+          --agent-file "$AGENT_FILE" ${DEPLOYED:+--deployed "$DEPLOYED"}

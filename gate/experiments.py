@@ -2,6 +2,7 @@
 
 The gate keeps its state on the experiment itself, in the experiment's metadata:
 `fingerprint`, `gate` (passed or blocked), `blocked_by`, `certified`, `scores` and `harbor`.
+The release marks of a certified build are there too (refer to release.py).
 """
 from __future__ import annotations
 
@@ -70,13 +71,16 @@ def passed_with(client: Client, dataset_id: str, fingerprint: str) -> str | None
     return None
 
 
+def latest_certified(experiments: list):
+    """The latest experiment that the gate certified, if there is one. `experiments` are newest first."""
+    return next((e for e in experiments if (e.metadata or {}).get("certified") == "true"), None)
+
+
 def certified_baseline(client: Client, dataset_id: str) -> dict | None:
     """The latest experiment that the gate certified, with its scores."""
-    for experiment in newest_first(client, dataset_id):
-        marks = experiment.metadata or {}
-        if marks.get("certified") == "true":
-            return {"name": experiment.name, "id": str(experiment.id), "scores": json.loads(marks["scores"])}
-    return None
+    experiment = latest_certified(newest_first(client, dataset_id))
+    return experiment and {"name": experiment.name, "id": str(experiment.id),
+                           "scores": json.loads(experiment.metadata["scores"])}
 
 
 def collect_scores(client: Client, experiment: str, required: list[str],
@@ -105,4 +109,10 @@ def collect_scores(client: Client, experiment: str, required: list[str],
 
 
 def mark(client: Client, experiment, marks: dict) -> None:
-    patiently(client.update_project, experiment.id, metadata={**(experiment.metadata or {}), **marks})
+    """Add marks to an experiment. The other marks stay as they are.
+
+    An update writes the whole metadata. So this function reads the metadata again first:
+    a person can approve the build in the registry app while the gate runs.
+    """
+    current = patiently(client.read_project, project_id=experiment.id).metadata or {}
+    patiently(client.update_project, experiment.id, metadata={**current, **marks})

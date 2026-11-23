@@ -5,6 +5,7 @@
     python gate/certify.py --agent-repo . --experiment NAME    Apply the gate to an existing experiment.
     python gate/certify.py --agent-repo . --force              Do a full run in all conditions.
     python gate/certify.py --agent-repo . --agent-file FILE    Certify a second agent in the same repository.
+    python gate/certify.py --agent-repo . --base COMMIT        Do nothing if the change since COMMIT cannot affect the agent.
 
 The gate does these steps:
 
@@ -18,6 +19,8 @@ The gate does these steps:
 4. It compares the scores with the last certified experiment.
 5. It runs the Harbor suites that the agent's registration lists. Each trial must get the full reward.
 6. It writes the evidence record. Exit code 1 blocks the merge.
+7. On main, it marks a build that it certifies for the first time as approved for Production
+   or as awaiting approval. The agent's tier decides which (refer to release.py).
 
 A full run uses model calls. The gate does a full run only when the result can
 change (refer to fingerprint.py).
@@ -42,11 +45,13 @@ from langsmith import Client, evaluate
 from checks import harbor_check, harbor_experiment, job_stats, run_suite, score_check
 from evidence import summary
 from experiments import certified_baseline, collect_scores, mark, passed_with
-from fingerprint import PLATFORM, fingerprint
+from fingerprint import PLATFORM, fingerprint, fingerprint_at
 from patience import patiently
+from release import certified_marks
 
 # On a pull request, GITHUB_SHA is a temporary merge commit. The workflow puts the commit of the branch in GATE_COMMIT.
-COMMIT = (os.environ.get("GATE_COMMIT") or os.environ.get("GITHUB_SHA", "local"))[:7]
+FULL_COMMIT = os.environ.get("GATE_COMMIT") or os.environ.get("GITHUB_SHA", "local")
+COMMIT = FULL_COMMIT[:7]
 
 
 @dataclass
@@ -158,6 +163,7 @@ def main() -> None:
     parser.add_argument("--certify", action="store_true")
     parser.add_argument("--experiment")
     parser.add_argument("--force", action="store_true")
+    parser.add_argument("--base", help="A commit. If the change since it cannot affect the agent, the gate does not run.")
     args = parser.parse_args()
 
     repo = pathlib.Path(args.agent_repo).resolve()
@@ -168,6 +174,10 @@ def main() -> None:
 
     # Get an experiment: the one named, one that already passed with this fingerprint, or a new full run.
     print_ = fingerprint(repo, subject.policy, subject.registered)
+    # Two agents can share a repository. A change to one must not put the other's decision on the pull request.
+    if args.base and fingerprint_at(repo, args.base, subject.policy, subject.registered) == print_:
+        print(f"{subject.agent['agent']}: this change cannot affect the agent. The gate did not run.")
+        return
     carried = None if args.force or args.experiment else passed_with(client, dataset_id, print_)
     run = run_on_harbor if subject.on_harbor else run_agent
     name, expected = args.experiment or carried, None   # For an existing experiment, the number of runs is not known.
@@ -193,6 +203,9 @@ def main() -> None:
              "blocked_by": json.dumps([check["key"] for check in checks if not check["pass"]])}
     if passed and args.certify:
         marks |= {"certified": "true", "scores": json.dumps({check["key"]: check["score"] for check in checks})}
+    if newly_certified:
+        # The experiment can be from a pull request. The build to deploy is this commit on main.
+        marks |= certified_marks(subject.tier["approval"], FULL_COMMIT)
     mark(client, experiment, marks)
 
     record = {

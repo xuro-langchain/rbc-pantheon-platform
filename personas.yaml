@@ -9,3 +9,4 @@ evaluator:
   - testerlangchain@gmail.com
 trace_reviewer: []
 compliance_reviewer: []
+release_approver: []

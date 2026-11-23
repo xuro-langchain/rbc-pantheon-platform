@@ -11,6 +11,7 @@ import json
 import os
 import pathlib
 import subprocess
+import tempfile
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[1]
 
@@ -62,3 +63,15 @@ def fingerprint(repo: pathlib.Path, policy: dict, registered: dict) -> str:
     for variable in ("MODEL", "MODEL_ID", "MODEL_REASONING_EFFORT"):
         digest.update(os.environ.get(variable, "").encode())
     return digest.hexdigest()[:16]
+
+
+def fingerprint_at(repo: pathlib.Path, commit: str, policy: dict, registered: dict) -> str | None:
+    """The fingerprint of the repository as it was at a commit. None if git does not have the commit."""
+    with tempfile.TemporaryDirectory() as folder:
+        added = subprocess.run(["git", "worktree", "add", "--detach", folder, commit], cwd=repo, capture_output=True)
+        if added.returncode:
+            return None
+        try:
+            return fingerprint(pathlib.Path(folder), policy, registered)
+        finally:
+            subprocess.run(["git", "worktree", "remove", "--force", folder], cwd=repo, capture_output=True)
