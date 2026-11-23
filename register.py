@@ -10,7 +10,9 @@ For each file, the script does these steps:
    `Data_Classification` is `Sensitive` for Production and `Synthetic` for the others.
    `Risk_Tier` is the agent's tier. The access policy and the registry app read these tags.
 3. It makes the certification dataset and attaches it to the agent.
-4. It writes registry.lock.json, which Terraform and the gate read.
+4. It makes a review queue, if the agent lists checks under `review`. Terraform adds the
+   automations that send failed production runs to the queue.
+5. It writes registry.lock.json, which Terraform and the gate read.
 
 You can run the script again safely. It does not make a resource twice.
 """
@@ -50,12 +52,28 @@ def langsmith_agent(agent: dict):
     try:
         return client.agents.retrieve(agent["name"])
     except NotFoundError:
-        return client.agents.create(id=agent["name"], name=agent["title"], source_type="EXTERNAL")
+        return client.agents.create(id=agent["name"], name=agent["title"], source_type="EXTERNAL",
+                                    agent_type=agent.get("type", "custom").upper())
 
 
 def dataset(name: str) -> str:
     found = call("GET", "/datasets", params={"name": name})
     return found[0]["id"] if found else call("POST", "/datasets", json={"name": name, "data_type": "kv"})["id"]
+
+
+def review_queue(agent: dict) -> str | None:
+    """The queue where people review this agent's failed production runs. A reviewer gives a verdict for each check."""
+    if not agent.get("review"):
+        return None
+    name = f"{agent['name']}: review"
+    found = call("GET", "/annotation-queues", params={"name": name})
+    return found[0]["id"] if found else call("POST", "/annotation-queues", json={
+        "name": name,
+        "description": f"Production runs of {agent['title']} that failed a check. An automation adds them.",
+        "rubric_instructions": "Read the memo. For each check, give your own verdict: 1 if the memo passes, 0 if it fails. "
+                               "Say why in the comment. Your verdict can differ from the evaluator's.",
+        "rubric_items": [{"feedback_key": key, "description": f"Your verdict on {key}"} for key in agent["review"]],
+    })["id"]
 
 
 def register(agent: dict) -> dict:
@@ -75,6 +93,8 @@ def register(agent: dict) -> dict:
         "staging_project_id": projects["STAGING"],
         "production_project_id": projects["PRODUCTION"],
         "dataset_id": dataset_id,
+        "review": agent.get("review", []),
+        "review_queue_id": review_queue(agent),
     }
 
 

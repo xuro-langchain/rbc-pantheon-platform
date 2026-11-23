@@ -10,7 +10,9 @@
     "soft_fail": [],
     "staging_project_id": "01a205b8-0c2a-77da-8a4e-872be7bd1b01",
     "production_project_id": "01a205b8-0c2e-7e05-aed1-edcde38695f3",
-    "dataset_id": "b77c7caf-b174-443d-b807-f051674d0074"
+    "dataset_id": "b77c7caf-b174-443d-b807-f051674d0074",
+    "review": [],
+    "review_queue_id": null
   },
   "credit-memo": {
     "name": "credit-memo",
@@ -22,9 +24,32 @@
     "hard_fail": [
       "memo_well_formed"
     ],
+    "review": [
+      "no_personal_data"
+    ],
     "soft_fail": [],
     "staging_project_id": "01a205b8-14e5-786f-8dcb-2ccb5e0cd837",
     "production_project_id": "01a205b8-14e9-70d0-baf1-ba788460e8de",
-    "dataset_id": "b2668a99-73e6-4541-8e34-e6670fc8b4c3"
+    "dataset_id": "b2668a99-73e6-4541-8e34-e6670fc8b4c3",
+    "review_queue_id": "a865ff83-702a-4cfe-8a6c-22298acfc786"
+  },
+  "creditlib-maintainer": {
+    "name": "creditlib-maintainer",
+    "title": "creditlib maintainer",
+    "description": "Patches creditlib, the statement library, from analysts' issues.",
+    "owner": "credit-analytics-engineering",
+    "source": "github.com/xuro-langchain/rbc-credit-memo-agent",
+    "type": "coding",
+    "tier": 2,
+    "harbor": [
+      "maintenance"
+    ],
+    "hard_fail": [],
+    "soft_fail": [],
+    "staging_project_id": "01a205fb-0da6-72d3-a403-459cff261832",
+    "production_project_id": "01a205fb-0da7-7d67-8b2b-aa50e0cdb607",
+    "dataset_id": "5a7be3d8-a501-4725-94d6-67d88d74c47a",
+    "review": [],
+    "review_queue_id": null
   }
 }

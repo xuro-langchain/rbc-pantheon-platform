@@ -1,4 +1,4 @@
-# Three personas. The deny policy matches only projects tagged Sensitive, so
+# Four personas. The deny policy matches only projects tagged Sensitive, so
 # nothing outside the registered agents' production projects is affected.
 
 data "langsmith_workspace_role" "editor" { name = "WORKSPACE_USER" }
@@ -16,6 +16,12 @@ locals {
     "rules:create", "rules:update",
   ]
   certifier = sort(distinct(concat(data.langsmith_workspace_role.viewer.permissions, local.evaluate)))
+
+  # A reviewer works a queue and records verdicts. The role does not give runs:read.
+  # The access policy in trace_access.py gives it back for the quality-assurance sample only.
+  review   = ["annotation-queues:update", "feedback:create", "feedback:update"]
+  no_bulk  = ["runs:read", "bulk-exports:read", "datasets:download"]
+  reviewer = sort(setsubtract(concat(data.langsmith_workspace_role.viewer.permissions, local.review), local.no_bulk))
 }
 
 resource "langsmith_workspace_role" "agent_owner" {
@@ -34,6 +40,12 @@ resource "langsmith_workspace_role" "trace_reviewer" {
   display_name = "Pantheon · Trace Reviewer (JIT)"
   description  = "An evaluator cleared, for a limited time, to read sensitive trace content."
   permissions  = local.certifier
+}
+
+resource "langsmith_workspace_role" "compliance_reviewer" {
+  display_name = "Pantheon · Compliance Reviewer"
+  description  = "Reviews flagged production runs. Reads only the traces in the quality-assurance sample."
+  permissions  = local.reviewer
 }
 
 resource "langsmith_access_policy" "hide_sensitive_payloads" {

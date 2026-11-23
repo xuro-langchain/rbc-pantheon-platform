@@ -6,3 +6,4 @@ owner: commercial-banking-ai
 source: github.com/xuro-langchain/rbc-credit-memo-agent
 tier: 1                          # decisions about customers
 hard_fail: [memo_well_formed]    # from evaluators/library, on top of the standard set
+review: [no_personal_data]       # a person reviews each sampled production run that fails one of these
