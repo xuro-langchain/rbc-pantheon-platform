@@ -1,6 +1,6 @@
 """Try a code evaluator on real runs. The script writes nothing to LangSmith.
 
-    uv run --env-file .env python try_evaluator.py evaluators/proposed/me/my_check.py --project credit-memo-precert
+    uv run --env-file .env python try_evaluator.py evaluators/proposed/me/my_check.py --project credit-memo-staging
 
 The script reads the latest root runs in the project and calls perform_eval on each.
 It prints the mean of each score and the runs that failed.

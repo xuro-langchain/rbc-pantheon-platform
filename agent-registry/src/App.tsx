@@ -48,7 +48,7 @@ export function App({ metadata }: { data: unknown; metadata?: RenderMetadata }) 
             <Summary label="Drifting in production" value={drifting} />
           </div>
           {entries.map((entry) => (
-            <AgentCard key={entry.agent.name} entry={entry} workspaceId={metadata?.workspaceId} />
+            <AgentCard key={entry.agent.id} entry={entry} workspaceId={metadata?.workspaceId} />
           ))}
         </>
       )}
@@ -97,12 +97,9 @@ function AgentCard({ entry, workspaceId }: { entry: Entry; workspaceId?: string 
         )}
       </div>
 
-      <div className="flex flex-col gap-space-1">
-        <Text variant="sm">{agent.description}</Text>
-        <Text variant="xs" color="tertiary">
-          Owner {agent.owner} · Source {agent.source}
-        </Text>
-      </div>
+      <Text variant="xs" color="tertiary">
+        Identifier <span className="font-mono">{agent.id}</span> · Owner {agent.owner}
+      </Text>
 
       {certification && (
         <Text variant="xs" color="secondary">
@@ -144,11 +141,11 @@ function AgentCard({ entry, workspaceId }: { entry: Entry; workspaceId?: string 
 
       {base && (
         <div className="flex flex-wrap gap-space-4">
-          <Open to={`${base}/projects/p/${agent.production_project_id}`}>Production traces</Open>
-          <Open to={`${base}/projects/p/${agent.precert_project_id}`}>Staging traces</Open>
-          <Open to={`${base}/datasets/${agent.dataset_id}`}>Certification dataset</Open>
+          <Open to={`${base}/projects/p/${agent.productionProjectId}`}>Production traces</Open>
+          <Open to={`${base}/projects/p/${agent.stagingProjectId}`}>Staging traces</Open>
+          <Open to={`${base}/datasets/${agent.datasetId}`}>Certification dataset</Open>
           {certification && (
-            <Open to={`${base}/datasets/${agent.dataset_id}/compare?selectedSessions=${certification.experimentId}`}>
+            <Open to={`${base}/datasets/${agent.datasetId}/compare?selectedSessions=${certification.experimentId}`}>
               Evidence
             </Open>
           )}

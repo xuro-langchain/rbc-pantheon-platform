@@ -12,7 +12,7 @@ locals {
   ]...)
   standard = [for name, source in local.sources : name if source.dir == "standard"]
 
-  targets = { dataset = "dataset_id", precert = "precert_project_id", production = "production_project_id" }
+  targets = { dataset = "dataset_id", staging = "staging_project_id", production = "production_project_id" }
   bindings = merge([
     for agent, entry in local.agents : {
       for pair in setproduct(concat(local.standard, entry.hard_fail), keys(local.targets)) :

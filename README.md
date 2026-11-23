@@ -11,7 +11,7 @@ This repository is the certification platform's configuration. It contains:
 
 | Term | Meaning |
 |---|---|
-| Registry | The list of agents in certification. One file in `agents/` for each agent. |
+| Registry | The list of agents in certification. One file in `agents/` for each agent. Each one is also an agent in LangSmith. |
 | Risk tier | 1, 2 or 3. Tier 1 agents make decisions about customers. The tier sets how strict the gate is. |
 | Policy | `policy/policy.yaml`. It lists the checks and the limits for each tier. |
 | Gate | `gate/certify.py`. It runs an agent on its certification dataset and applies the policy. |
@@ -39,10 +39,11 @@ This repository is the certification platform's configuration. It contains:
 ## How certification works
 
 1. **Register the agent.** Add `agents/<name>.yaml`. Run `register.py`.
-   The script makes a staging project, a production project and a certification dataset.
-   Each one has its tags from the moment it exists, so the access policy applies to the first trace.
+   The script makes a LangSmith agent with four environments, and a certification dataset.
+   It tags each environment before the environment has a trace, so the access policy applies to the first trace.
 2. **Bind the evaluators.** Run `terraform apply`.
-   Terraform binds the evaluators to the agent's dataset and projects. The agent's repository cannot remove them.
+   Terraform binds the evaluators to the agent's dataset and to its Staging and Production environments.
+   The agent's repository cannot remove them.
 3. **Run the gate in CI.** The agent's repository calls the gate with these lines:
 
    ```yaml
@@ -69,12 +70,12 @@ The platform owns this list. An agent's repository cannot change what the gate m
 
 ## Who sees what
 
-A project with real customer data has the tag `Data_Classification=Sensitive`.
+An agent's Production environment has the tag `Data_Classification=Sensitive`. Its other environments have `Synthetic`.
 
-| Role | Runs, scores and feedback | Trace inputs and outputs in Sensitive projects |
+| Role | Runs, scores and feedback | Trace inputs and outputs |
 |---|---|---|
 | Pantheon · Agent Owner | Yes | Yes |
-| Pantheon · Evaluator | Yes | **No** |
+| Pantheon · Evaluator | Yes | **No**, in Production. Yes, in Staging |
 | Pantheon · Trace Reviewer (JIT) | Yes | Yes, until the grant ends |
 
 `personas.yaml` assigns people to roles. In production, the identity provider does this.
