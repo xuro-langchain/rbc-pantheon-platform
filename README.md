@@ -1,50 +1,46 @@
 # Pantheon platform
 
-This repository is the certification platform's configuration. It contains:
+> The certification platform's configuration: which agents are registered, what each one has to pass, who can see what, and the gate every agent's CI runs.
 
-- the registry of agents;
-- the policy that each agent must pass;
-- the evaluators and the access rules, as code;
-- the gate that each agent's CI runs.
+Agent teams own their agents. The platform team owns this repository, and with it the rules every agent is held to. Nothing here depends on how an agent is built.
 
-## Terms
+## Concepts
 
-| Term | Meaning |
-|---|---|
-| Registry | The list of agents in certification. One file in `agents/` for each agent. Each one is also an agent in LangSmith. |
-| Risk tier | 1, 2 or 3. Tier 1 agents make decisions about customers. The tier sets how strict the gate is. |
-| Policy | `policy/policy.yaml`. It lists the checks and the limits for each tier. |
-| Gate | `gate/certify.py`. It runs an agent on its certification dataset and applies the policy. |
-| Evidence record | `evidence.json`. The gate writes one for each run. |
-| Hard fail | A check with a fixed rule. One failed run blocks the agent, at every tier. |
-| Soft fail | A check with a score. The score must be at or above the tier's floor, and must not fall below the certified baseline. |
-| Drift | A production score that falls below the certified score. Drift opens an issue. It blocks nothing. |
+- **Registry**: the agents in certification, one file each under `agents/`. Each is also an [agent in LangSmith](https://docs.langchain.com/langsmith/agent-registry), with Staging and Production environments.
+- **Risk tier**: 1, 2 or 3. Tier 1 agents make decisions about customers. The tier sets how strict the gate is.
+- **Policy**: [`policy/policy.yaml`](policy/policy.yaml). It lists the checks every agent must pass and the limits for each tier.
+- **Gate**: [`gate/certify.py`](gate/certify.py). It runs an agent over its certification dataset and applies the policy.
+- **Evidence record**: `evidence.json`, written by the gate on every run.
 
-## Where to look
+The policy sorts failures into three kinds, because each calls for a different response:
 
-| Path | Contents |
+| Kind | What it is | What happens |
+|---|---|---|
+| Hard fail | A check with a fixed rule. | One failed run blocks the agent, at every tier. |
+| Soft fail | A check with a score. | The score must reach the tier's floor and must not fall below the certified baseline. |
+| Drift | A production score that falls below the certified score. | A recertification issue is opened. Nothing is blocked. |
+
+## Repository layout
+
+| Path | What it holds |
 |---|---|
 | `agents/` | The registry. Each file gives an agent's owner, risk tier and extra checks. |
-| `register.py` | Makes the LangSmith resources for each registered agent. |
+| `register.py` | Creates the LangSmith resources for each registered agent. |
 | `policy/policy.yaml` | The policy. |
 | `evaluators/standard/` | Evaluators that score every agent. |
-| `evaluators/library/` | Evaluators for one type of agent. An agent's registration file selects them. |
-| `evaluators/proposed/` | Evaluators that a team proposes, by pull request. |
-| `terraform/` | Roles, the access policy, role assignments, evaluators, and the CI key. |
-| `gate/certify.py` | The gate. It is plain Python, so any CI system can run it. |
+| `evaluators/library/` | Evaluators for one kind of agent. An agent opts in from its registration file. |
+| `evaluators/proposed/` | Evaluators a team has proposed by pull request. |
+| `terraform/` | Roles, the access policy, role assignments, evaluator bindings, the judge model and the CI key. |
+| `gate/certify.py` | The gate. It's plain Python, so any CI system can run it. |
 | `gate/drift.py` | The nightly drift check. |
-| `agent-registry/` | The registry as a Custom App in LangSmith. |
+| `agent-registry/` | The registry as a [Custom App](https://docs.langchain.com/langsmith/custom-apps) in LangSmith. |
 | `.github/` | The gate as a reusable workflow, and the drift schedule. |
 
-## How certification works
+## How an agent is certified
 
-1. **Register the agent.** Add `agents/<name>.yaml`. Run `register.py`.
-   The script makes a LangSmith agent with four environments, and a certification dataset.
-   It tags each environment before the environment has a trace, so the access policy applies to the first trace.
-2. **Bind the evaluators.** Run `terraform apply`.
-   Terraform binds the evaluators to the agent's dataset and to its Staging and Production environments.
-   The agent's repository cannot remove them.
-3. **Run the gate in CI.** The agent's repository calls the gate with these lines:
+1. **Register it.** Add `agents/<name>.yaml` and run `register.py`. The script creates a LangSmith agent and its certification dataset, and tags each environment before it holds a trace. Production is tagged `Data_Classification=Sensitive`, so the access policy applies from the first trace.
+2. **Bind the evaluators.** Run `terraform apply`. Terraform binds the evaluators to the agent's dataset and to its Staging and Production environments. The agent's repository can't remove them.
+3. **Run the gate in CI.** The agent's repository calls the gate:
 
    ```yaml
    jobs:
@@ -53,51 +49,56 @@ This repository is the certification platform's configuration. It contains:
        secrets: inherit
    ```
 
-   The gate runs the agent on each example in its certification dataset.
-   It waits for all evaluators to score all runs. Then it applies the policy for the agent's tier.
-   It writes the evidence record: the decision, the policy version, the dataset version,
-   each check with its score, and the runs that failed.
-4. **Monitor production.** The same evaluators score production traffic. `gate/drift.py` runs each night.
+   The gate runs the agent on every example in its certification dataset, waits for LangSmith to score every run, and applies the policy for the agent's tier. It then writes the evidence record: the decision, the policy version, the dataset version, each check with its score, and the runs that failed.
+4. **Watch production.** The same evaluators score production traffic, and `gate/drift.py` compares those scores with the certified baseline every night.
 
 ### When the gate does a full run
 
-A full run uses model calls, so the gate does one only when the result can change.
-The gate computes a fingerprint from the agent's repository, the policy, the evaluators and the agent's registration.
-If an experiment with the same fingerprint has passed, the gate uses that evidence again.
+A full run costs model calls, so the gate only does one when the result could change. It fingerprints the agent's repository, the policy, the evaluators and the agent's registration. If an experiment with the same fingerprint already passed, the gate reuses that evidence.
 
-`policy.yaml` lists the paths that cannot affect an agent's behaviour, such as documentation.
-The platform owns this list. An agent's repository cannot change what the gate measures.
+`policy.yaml` lists the paths that can't affect an agent's behavior, such as docs. The platform owns that list, so an agent's repository can't narrow what the gate measures.
 
 ## Who sees what
 
-An agent's Production environment has the tag `Data_Classification=Sensitive`. Its other environments have `Synthetic`.
+An agent's Production environment is tagged `Data_Classification=Sensitive`. Its other environments are tagged `Synthetic`.
 
 | Role | Runs, scores and feedback | Trace inputs and outputs |
 |---|---|---|
 | Pantheon · Agent Owner | Yes | Yes |
-| Pantheon · Evaluator | Yes | **No**, in Production. Yes, in Staging |
+| Pantheon · Evaluator | Yes | Staging, yes. Production, **no**. |
 | Pantheon · Trace Reviewer (JIT) | Yes | Yes, until the grant ends |
 
-`personas.yaml` assigns people to roles. In production, the identity provider does this.
+[`personas.yaml`](personas.yaml) assigns people to roles. In production, your identity provider does this.
 
 ## Set up
 
-1. Copy the agent repository's `.env` file to this directory.
-2. Install the dependencies: `uv sync`
-3. Register the agents: `uv run --env-file .env python register.py`
+1. Copy the agent repository's `.env` file into this directory.
+2. Install the dependencies:
+
+   ```bash
+   uv sync
+   ```
+
+3. Register the agents:
+
+   ```bash
+   uv run --env-file .env python register.py
+   ```
+
 4. Apply the configuration:
 
    ```bash
    cd terraform
-   export TF_VAR_workspace_id=$LANGSMITH_WORKSPACE_ID
+   export TF_VAR_workspace_id=$LANGSMITH_WORKSPACE_ID TF_VAR_judge_model_key=$OPENAI_API_KEY
    terraform init && terraform apply
    ```
 
-Terraform keeps its state in a local file. Add a state backend before you run Terraform from CI.
+Terraform keeps its state in a local file. Add a state backend before you run it from CI.
 
-## Limits of the product
+## What LangSmith doesn't do for you
 
-- LangSmith has no setting that makes an evaluator mandatory across an organization.
-  This repository gets the same result with Terraform bindings, one shared gate, and a required CI check.
-- LangSmith has no API that compares an experiment with a baseline. The gate records the certified experiment and compares against it.
-- Terraform cannot create projects or datasets. `register.py` creates them.
+- There's no setting that makes an evaluator mandatory across an organization. This repository gets the same result with Terraform bindings, one shared gate and a required CI check.
+- There's no API that compares an experiment with a baseline. The gate records the certified experiment and compares against it.
+- Terraform can't create agents or datasets. `register.py` does.
+
+To propose an evaluator, see [CONTRIBUTING.md](CONTRIBUTING.md).

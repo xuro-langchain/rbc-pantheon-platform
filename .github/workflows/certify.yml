@@ -4,6 +4,10 @@ name: certify
 
 on:
   workflow_call:
+    outputs:
+      evidence:
+        description: How the gate got its evidence. A caller can skip a deploy when it is "carried forward".
+        value: ${{ jobs.certify.outputs.evidence }}
     secrets:
       LANGSMITH_API_KEY: {required: true}
       OPENAI_API_KEY: {required: true}
@@ -13,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions: {contents: read, pull-requests: write}
+    outputs:
+      evidence: ${{ steps.gate.outputs.evidence }}
     env:
       LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
       LANGSMITH_WORKSPACE_ID: ${{ vars.LANGSMITH_WORKSPACE_ID }}
@@ -23,6 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: xuro-langchain/rbc-pantheon-platform/.github/actions/certify@v1
+        id: gate
         with:
           certify: ${{ github.ref == 'refs/heads/main' }}
       - if: always()
