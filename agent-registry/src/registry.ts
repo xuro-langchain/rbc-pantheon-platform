@@ -56,7 +56,7 @@ type LangSmithAgent = {
 };
 type ResourceTag = { key: string; values: { value: string }[] };
 type Experiment = { id: string; start_time: string; extra?: { metadata?: Record<string, string> } };
-type Project = { feedback_stats?: Record<string, { avg: number | null; n: number }> };
+type RunStats = { feedback_stats?: Record<string, { avg: number | null; n: number }> | null };
 type AlertRule = { attribute: string; filter?: string; operator: Alert['operator']; threshold?: number; window_minutes: number };
 
 const get = <T,>(path: string, params: Record<string, string> = {}) =>
@@ -160,10 +160,14 @@ async function alerts(projectId: string): Promise<Record<string, Alert>> {
   return watched;
 }
 
+// The scores of the production runs in the drift window. A score needs no trace content.
 async function production(agent: Agent): Promise<Production> {
-  const project = await get<Project>(`/api/v1/sessions/${agent.productionProjectId}`, { include_stats: 'true' });
+  const since = new Date(Date.now() - DRIFT_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const stats = (await window.langsmith.call('POST /api/v1/runs/stats', {
+    body: { session: [agent.productionProjectId], is_root: true, start_time: since },
+  })) as RunStats;
   const scores: Production['scores'] = {};
-  for (const [key, stat] of Object.entries(project.feedback_stats ?? {})) {
+  for (const [key, stat] of Object.entries(stats.feedback_stats ?? {})) {
     if (stat.avg !== null) scores[key] = { avg: stat.avg, n: stat.n };
   }
   return { scores, alerts: await alerts(agent.productionProjectId) };
@@ -205,9 +209,10 @@ export async function loadRegistry(): Promise<Entry[]> {
   return entries.sort((a, b) => a.agent.tier - b.agent.tier || a.agent.name.localeCompare(b.agent.name));
 }
 
-// A production score that is this far below the certified score needs recertification.
-// This value must match drift.tolerance in the platform's policy/policy.yaml.
+// A production score that is this far below the certified score, over this many days, needs recertification.
+// These values must match `drift` in the platform's policy/policy.yaml.
 export const DRIFT_TOLERANCE = 0.05;
+export const DRIFT_WINDOW_DAYS = 7;
 
 export function drifted(entry: Entry): string[] {
   const certified = entry.certification?.scores ?? {};
