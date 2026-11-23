@@ -171,6 +171,19 @@ export function maybeGetMessages(data: unknown): unknown[] | null {
   return null;
 }
 
+/** The text of the last human message: what the run was asked. */
+export function requestText(data: unknown): string {
+  const asked = (maybeGetMessages(data) ?? []).filter((message) => getMessageRole(message) === 'human');
+  return asked.length > 0 ? contentToText(getMessageFields(asked[asked.length - 1]).content).trim() : '';
+}
+
+/** The tools that a run called, in the order of the first call: "get_borrower, execute ×2, search_policy ×5". */
+export function toolsCalled(messages: unknown[]): string {
+  const count = new Map<string, number>();
+  for (const call of messages.flatMap(getToolCalls)) count.set(call.name, (count.get(call.name) ?? 0) + 1);
+  return [...count].map(([name, times]) => (times > 1 ? `${name} ×${times}` : name)).join(', ');
+}
+
 export function getCollapsedPreview(data: unknown): string {
   if (!data) return '';
 

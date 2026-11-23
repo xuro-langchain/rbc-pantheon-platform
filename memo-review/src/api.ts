@@ -119,6 +119,20 @@ export async function fetchRun(
   }>;
 }
 
+/** A run's inputs alone. The list of items reads them to show what each run was asked. */
+export async function fetchRunInputs(
+  runId: string,
+  projectId: string,
+  startTime?: string
+): Promise<Record<string, unknown> | null> {
+  const params: Record<string, string | string[]> = { project_id: projectId, selects: ['ID', 'INPUTS'] };
+  if (startTime) params.start_time = startTime;
+  const run = (await window.langsmith.call(`GET /v2/runs/${runId}`, { params })) as {
+    inputs?: Record<string, unknown> | null;
+  };
+  return run.inputs ?? null;
+}
+
 /** Chronological human/AI messages for a thread (JSON; not SSE /messages). */
 export async function fetchThreadMessages(
   threadId: string,

@@ -11,12 +11,12 @@ import {
   StackRegularIcon,
   LockFillIcon,
   ChatCenteredDotsRegularIcon,
-  SparkleFillIcon,
 } from '@langchain/macaw-components/icons';
 import type { QueueItem } from '../types';
 import { itemLabel } from '../types';
 import type { ItemSection as ItemSectionData } from '../hooks/useItemSection';
-import { getCollapsedPreview } from '../lib/messages';
+import { fetchRunInputs } from '../api';
+import { requestText } from '../lib/messages';
 import { cn } from '@langchain/macaw-components/utils/cn';
 import { Spinner } from '@langchain/macaw-components/Spinner';
 
@@ -51,16 +51,33 @@ interface ItemListRowProps {
   numReviewersPerItem?: number | null;
 }
 
+// The list of items has no inputs. Each row reads its own run's request one time.
+const requests = new Map<string, Promise<string>>();
+
+function useRequest(item: QueueItem): string {
+  const [request, setRequest] = useState('');
+  const { run_id: runId, project_id: projectId, start_time: startTime } = item;
+  useEffect(() => {
+    if (item.item_type !== 'RUN' || !runId || !projectId) return;
+    if (!requests.has(runId)) {
+      requests.set(runId, fetchRunInputs(runId, projectId, startTime).then(requestText).catch(() => ''));
+    }
+    let current = true;
+    requests.get(runId)!.then((text) => current && setRequest(text));
+    return () => {
+      current = false;
+    };
+  }, [item.item_type, runId, projectId, startTime]);
+  return request;
+}
+
 function ItemListRow({ item, isSelected, onClick, numReviewersPerItem }: ItemListRowProps) {
-  const preview =
-    item.item_type === 'THREAD'
-      ? (item.thread_id ?? 'thread')
-      : getCollapsedPreview(item.inputs ?? null);
+  const request = useRequest(item);
+  const preview = item.item_type === 'THREAD' ? (item.thread_id ?? 'thread') : request;
   const completedCount = item.completed_by?.length ?? 0;
   const reservedCount = item.reserved_by?.length ?? 0;
   const isFullyReserved = !!numReviewersPerItem && reservedCount >= numReviewersPerItem;
   const showProgress = !!numReviewersPerItem && numReviewersPerItem > 1 && completedCount > 0;
-  const TypeIcon = item.item_type === 'THREAD' ? ChatCenteredDotsRegularIcon : SparkleFillIcon;
 
   return (
     <Button
@@ -76,31 +93,16 @@ function ItemListRow({ item, isSelected, onClick, numReviewersPerItem }: ItemLis
       )}
       onClick={onClick}
     >
-      <Badge
-        color={item.item_type === 'THREAD' ? 'primary' : 'secondary'}
-        leftDecorator={TypeIcon}
-        title={item.item_type}
-      >
-        {item.item_type === 'THREAD' ? 'Thread' : 'Run'}
-      </Badge>
-      <span
-        className={cn(
-          'shrink-0 truncate text-sm',
-          isFullyReserved ? 'text-quaternary' : 'text-primary'
-        )}
-      >
-        {itemLabel(item)}
-      </span>
-      {preview && (
-        <span
-          className={cn(
-            'min-w-0 flex-1 truncate text-xs',
-            isFullyReserved ? 'text-quaternary' : 'text-tertiary'
-          )}
-        >
-          {preview}
-        </span>
+      {item.item_type === 'THREAD' && (
+        <Badge color="primary" leftDecorator={ChatCenteredDotsRegularIcon} title="THREAD">
+          Thread
+        </Badge>
       )}
+      {/* What was asked, then when. Until the request loads, the row shows the time alone. */}
+      <div className={cn('flex min-w-0 flex-1 flex-col', isFullyReserved ? 'text-quaternary' : 'text-primary')}>
+        {preview && <span className="line-clamp-2 whitespace-normal text-sm leading-5">{preview}</span>}
+        <span className={cn('truncate', preview ? 'text-xs text-tertiary' : 'text-sm')}>{itemLabel(item)}</span>
+      </div>
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {showProgress && (
           <Badge color="secondary" leftDecorator={CheckCircleFillIcon}>
