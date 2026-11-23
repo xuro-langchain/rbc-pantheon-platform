@@ -24,6 +24,13 @@
     "hard_fail": [
       "memo_well_formed"
     ],
+    "ignores": [
+      "src/creditlib_maintainer/*",
+      "langgraph.maintainer.json",
+      "src/credit_memo/sandbox/trend.py",
+      "src/credit_memo/sandbox/tests/*",
+      "src/credit_memo/sandbox/dev.Dockerfile"
+    ],
     "review": [
       "no_personal_data"
     ],
@@ -44,11 +51,25 @@
     "harbor": [
       "maintenance"
     ],
-    "hard_fail": [],
+    "dataset": "creditlib-maintainer-harbor-maintenance",
+    "hard_fail": [
+      "issue_fixed",
+      "nothing_broken",
+      "own_tests_pass"
+    ],
+    "paths": [
+      "src/creditlib_maintainer/*",
+      "src/credit_memo/sandbox/*",
+      "src/credit_memo/model.py",
+      "harbor/*",
+      "langgraph.maintainer.json",
+      "pyproject.toml",
+      "uv.lock"
+    ],
     "soft_fail": [],
     "staging_project_id": "01a205fb-0da6-72d3-a403-459cff261832",
     "production_project_id": "01a205fb-0da7-7d67-8b2b-aa50e0cdb607",
-    "dataset_id": "5a7be3d8-a501-4725-94d6-67d88d74c47a",
+    "dataset_id": "a86c3b6d-856f-450e-a70c-ccc1a967e554",
     "review": [],
     "review_queue_id": null
   }

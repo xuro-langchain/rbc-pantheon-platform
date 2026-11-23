@@ -22,15 +22,24 @@ def agent_inputs(repo: pathlib.Path, policy: dict, registered: dict) -> list[str
     cannot_affect_behaviour. The platform owns that list, so a repository cannot
     reduce what the gate measures. A Harbor suite counts only if the agent's
     registration lists it.
+
+    Two agents can share a repository. The registration of each one says which
+    paths are its own: `paths` (only these count) or `ignores` (these do not count).
     """
     tracked = subprocess.run(["git", "ls-files"], cwd=repo, capture_output=True, text=True).stdout.split()
     inert = policy["cannot_affect_behaviour"]
     suites = registered.get("harbor", [])
+    own, not_own = registered.get("paths"), registered.get("ignores", [])
+
+    def matches(path: str, patterns: list[str]) -> bool:
+        return any(fnmatch.fnmatch(path, pattern) for pattern in patterns)
 
     def is_input(path: str) -> bool:
         if path.startswith("harbor/tasks/"):
             return path.split("/")[2] in suites
-        return not any(fnmatch.fnmatch(path, pattern) for pattern in inert)
+        if matches(path, inert + not_own):
+            return False
+        return own is None or matches(path, own)
 
     return [path for path in sorted(tracked) if (repo / path).is_file() and is_input(path)]
 

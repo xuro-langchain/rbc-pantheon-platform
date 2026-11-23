@@ -4,7 +4,13 @@ outputs:
   evidence:
     description: How the gate got its evidence. One of "full run", "carried forward" or "re-gated".
     value: ${{ steps.result.outputs.evidence }}
+  agent:
+    description: The agent that the gate certified.
+    value: ${{ steps.result.outputs.agent }}
 inputs:
+  agent-file:
+    description: The agent's file in the calling repository.
+    default: agent.yaml
   certify:
     description: Record a passing run as the new certified baseline (main only).
     default: "false"
@@ -21,6 +27,7 @@ runs:
       # The gate ships with this action, so the caller needs no access to the platform repo itself.
       run: |
         uv run --with "pyyaml>=6" python "$GITHUB_ACTION_PATH/../../../gate/certify.py" --agent-repo . \
+          --agent-file "${{ inputs.agent-file }}" \
           ${{ inputs.certify == 'true' && '--certify' || '' }}
     - id: result
       if: always()
@@ -31,4 +38,5 @@ runs:
           evidence=$(python3 -c 'import json; print(json.load(open("evidence.json"))["evidence"])')
           echo "Gate evidence: $evidence"
           echo "evidence=$evidence" >> "$GITHUB_OUTPUT"
+          echo "agent=$(python3 -c 'import json; print(json.load(open("evidence.json"))["agent"])')" >> "$GITHUB_OUTPUT"
         fi

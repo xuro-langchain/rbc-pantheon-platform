@@ -28,12 +28,25 @@ def score_check(key: str, kind: str, by_run: dict, runs: int, required: float,
             "failed_runs": [run for run, score in by_run.items() if score < 1][:5]}
 
 
-def harbor_check(repo: pathlib.Path, suite: str) -> dict:
-    """Run one Harbor suite with the agent's own harbor/run.sh. The suite passes if each trial gets the full reward."""
+def run_suite(repo: pathlib.Path, suite: str, attempts: int = 1) -> pathlib.Path | None:
+    """Run one Harbor suite with the agent's own harbor/run.sh. Return the folder of the job, if there is one."""
     jobs = pathlib.Path(tempfile.mkdtemp(prefix="harbor-"))
-    subprocess.run(["harbor/run.sh", suite], cwd=repo, env={**os.environ, "HARBOR_JOBS": str(jobs)}, check=False)
+    subprocess.run(["harbor/run.sh", suite, "agent", "-k", str(attempts)], cwd=repo,
+                   env={**os.environ, "HARBOR_JOBS": str(jobs)}, check=False)
     results = list(jobs.glob("*/result.json"))
-    stats = next(iter(json.loads(results[0].read_text())["stats"]["evals"].values())) if results else None
+    return results[0].parent if results else None
+
+
+def harbor_experiment(client, dataset_id: str, job: pathlib.Path):
+    """The LangSmith experiment that Harbor made for a job. Harbor puts the job's name in the experiment's metadata."""
+    return next((experiment for experiment in client.list_projects(reference_dataset_id=dataset_id)
+                 if (experiment.metadata or {}).get("harbor_job_name") == job.name), None)
+
+
+def harbor_check(repo: pathlib.Path, suite: str) -> dict:
+    """One Harbor suite as a check. The suite passes if each trial gets the full reward."""
+    job = run_suite(repo, suite)
+    stats = next(iter(json.loads((job / "result.json").read_text())["stats"]["evals"].values())) if job else None
     trials = stats["n_trials"] if stats else 0
     graded = trials - stats["n_errors"] if stats else 0
     reward = stats["metrics"][0]["reward"] if stats and stats["metrics"] else None
