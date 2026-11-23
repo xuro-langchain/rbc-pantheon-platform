@@ -41,7 +41,6 @@ The policy sorts failures into three kinds, because each calls for a different r
 | `gate/patience.py` | Waits and asks LangSmith again when it is busy, so that many gates can run at the same time. |
 | `agent-registry/` | The registry as a [Custom App](https://docs.langchain.com/langsmith/custom-apps) in LangSmith. |
 | `memo-review/` | A Custom App where a reviewer works an agent's review queue. |
-| `queue_views/` | One file for each agent: what LangSmith's own queue page shows for a run. For `credit-memo` it is the request and the memo. For `creditlib-maintainer` it is the issue, the changes and the commands. Without a view, the page shows only the list of the model's steps. |
 | `.github/` | The gate as a reusable workflow, the release check as an action, and the drift schedule. |
 
 ## How an agent is certified

@@ -13,7 +13,6 @@ For each file, the script does these steps:
    certified on a Harbor suite names that suite's dataset under `dataset`.
 4. It makes a review queue, if the agent lists checks under `review` or `review_each_run`, and attaches it to the agent.
    Terraform adds the automations that send failed production runs to the queue.
-   If queue_views/<agent>.js exists, the queue shows each run with that view and not as a list of the model's steps.
    It also attaches each Custom App that the agent lists under `apps`.
 5. It writes registry.lock.json, which Terraform and the gate read.
 
@@ -94,13 +93,10 @@ class Registrar:
         }
         if each_run:
             self.score_fields(each_run)
-        view = HERE / "queue_views" / f"{agent['name']}.js"
-        if view.exists():
-            queue["custom_view_id"] = self.queue_view(queue["name"], view.read_text())
         found = self.call("GET", "/annotation-queues", params={"name": queue["name"]})
         if not found:
             return self.call("POST", "/annotation-queues", json=queue)["id"]
-        self.call("PATCH", f"/annotation-queues/{found[0]['id']}", json=queue)   # The checks and the view can change.
+        self.call("PATCH", f"/annotation-queues/{found[0]['id']}", json=queue)   # The checks under `review` can change.
         return found[0]["id"]
 
     def score_fields(self, checks: list[str]) -> None:
@@ -112,16 +108,6 @@ class Registrar:
         for key in set(checks) - configured:
             self.call("POST", "/feedback-configs", json={
                 "feedback_key": key, "feedback_config": {"type": "continuous", "min": 0, "max": 1}})
-
-    def queue_view(self, name: str, code: str) -> str:
-        """Upload a view for a review queue and return its ID. The code needs no build step, so it is also the compiled code."""
-        views = "/api/v1/platform/annotation-queues/custom-views"
-        view = {"name": name, "source": code, "compiled": code}
-        ids = {v["name"]: v["id"] for v in self.call("GET", views)}
-        if name not in ids:
-            return self.call("POST", views, json=view)["id"]
-        self.call("PATCH", f"{views}/{ids[name]}", json=view)
-        return ids[name]
 
     def register(self, agent: dict) -> dict:
         """Make the resources for a normalised registration. Return the agent's entry in the lock."""
