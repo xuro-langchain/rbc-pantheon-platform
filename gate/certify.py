@@ -44,7 +44,7 @@ from langsmith import Client, evaluate
 
 from checks import harbor_check, harbor_experiment, job_stats, run_suite, score_check
 from evidence import summary
-from experiments import certified_baseline, collect_scores, mark, passed_with
+from experiments import certified_baseline, collect_scores, last_decision, mark, passed_with
 from fingerprint import PLATFORM, fingerprint, fingerprint_at
 from patience import patiently
 from release import certified_marks
@@ -156,6 +156,19 @@ def harbor_checks(subject: Subject, experiment) -> list[dict]:
     return [stored.get(f"harbor:{suite}") or harbor_check(subject.repo, suite) for suite in subject.more_suites]
 
 
+def nothing_to_decide(client: Client, subject: Subject, repo: pathlib.Path, base: str, print_: str) -> bool:
+    """Is the agent the same as it was at the base commit?
+
+    Git does not have the base commit after a forced push. Then the gate's last decision answers:
+    if the gate blocked this fingerprint before, the change brought nothing new to decide.
+    A fingerprint that passed before goes on, because main must certify it.
+    """
+    at_base = fingerprint_at(repo, base, subject.policy, subject.registered)
+    if at_base is not None:
+        return at_base == print_
+    return last_decision(client, subject.registered["dataset_id"], print_) == "blocked"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--agent-repo", default=".")
@@ -175,7 +188,7 @@ def main() -> None:
     # Get an experiment: the one named, one that already passed with this fingerprint, or a new full run.
     print_ = fingerprint(repo, subject.policy, subject.registered)
     # Two agents can share a repository. A change to one must not put the other's decision on the pull request.
-    if args.base and fingerprint_at(repo, args.base, subject.policy, subject.registered) == print_:
+    if args.base and nothing_to_decide(client, subject, repo, args.base, print_):
         print(f"{subject.agent['agent']}: this change cannot affect the agent. The gate did not run.")
         return
     carried = None if args.force or args.experiment else passed_with(client, dataset_id, print_)
