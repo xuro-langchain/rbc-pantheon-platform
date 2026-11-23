@@ -24,22 +24,39 @@ def newest_first(client: Client, dataset_id: str) -> list:
     return sorted(experiments, key=lambda e: e.start_time, reverse=True)
 
 
-def root_scores(client: Client, project_id, days: int = 90) -> dict[str, dict[str, float]]:
-    """Each root run of a project from the last `days` days, with its scores: {run id: {feedback key: score}}.
+def query_runs(client: Client, project_id, selects: list[str], days: int = 90, limit: int | None = None,
+               **filters) -> list:
+    """The runs of a project from the last `days` days, newest first. Each run has the fields in `selects`.
 
-    LangSmith computes a run's feedback statistics, so one query returns all the scores.
     The query has a start time, because without one it returns only the last day.
+    `filters` are the other arguments of `client.runs.query`, for example `is_root=True`.
     """
     since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
 
     async def query() -> list:
-        pages = client.runs.query(project_ids=[str(project_id)], is_root=True, min_start_time=since,
-                                  selects=["ID", "FEEDBACK_STATS"], page_size=1000)
-        return [run async for run in pages]
+        runs = []
+        async for run in client.runs.query(project_ids=[str(project_id)], min_start_time=since, selects=selects,
+                                           page_size=min(limit or 1000, 1000), **filters):
+            runs.append(run)
+            if len(runs) == limit:
+                break
+        return runs
 
-    runs = patiently(lambda: asyncio.run(query()))
-    return {str(run.id): {key: float(stats.avg) for key, stats in (run.feedback_stats or {}).items()
-                          if stats.avg is not None} for run in runs}
+    return patiently(lambda: asyncio.run(query()))
+
+
+def scores_of(run) -> dict[str, float]:
+    """The mean of each score on a run that was queried with FEEDBACK_STATS: {feedback key: score}."""
+    return {key: float(stats.avg) for key, stats in (run.feedback_stats or {}).items() if stats.avg is not None}
+
+
+def root_scores(client: Client, project_id, days: int = 90) -> dict[str, dict[str, float]]:
+    """Each root run of a project from the last `days` days, with its scores: {run id: {feedback key: score}}.
+
+    LangSmith computes a run's feedback statistics, so one query returns all the scores.
+    """
+    runs = query_runs(client, project_id, ["ID", "FEEDBACK_STATS"], days, is_root=True)
+    return {str(run.id): scores_of(run) for run in runs}
 
 
 def passed_with(client: Client, dataset_id: str, fingerprint: str) -> str | None:
