@@ -105,7 +105,11 @@ Only the latest certified build can be deployed. If a newer build is certified b
 
 ## Alerts
 
-Each hard fail that an evaluator scores in an agent's Production environment has a LangSmith [alert](https://docs.langchain.com/langsmith/alerts). [`terraform/alerts.tf`](terraform/alerts.tf) makes the alerts from the registry and the policy.
+The agent registry app shows an alert for each check that falls below its certified score in Production. The app compares the last 7 days of production scores with the certified build, as the nightly drift check does. This needs no setup: the app reads the scores when a person opens it, and nothing is sent.
+
+To notify people also, use LangSmith alerts. They are optional.
+
+With a channel set, each hard fail that an evaluator scores in an agent's Production environment has a LangSmith [alert](https://docs.langchain.com/langsmith/alerts). [`terraform/alerts.tf`](terraform/alerts.tf) makes the alerts from the registry and the policy.
 
 - An alert fires when the mean score over the window falls below 1.0 minus the policy's drift tolerance. The gate certifies a hard fail only at 1.0, so this is the certified score minus the tolerance. With the policy's values, an alert fires when the mean over 15 minutes is below 0.95.
 - The window is `alerts.window_minutes` in the policy. LangSmith allows 1 to 60 minutes.
