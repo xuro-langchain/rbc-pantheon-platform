@@ -11,5 +11,5 @@ ignores:                         # These paths belong to creditlib-maintainer, w
   - langgraph.maintainer.json
   - src/credit_memo/sandbox/trend.py
   - src/credit_memo/sandbox/tests/*
-  - src/credit_memo/sandbox/dev.Dockerfile
+  - harbor/environments/*
 review: [no_personal_data]       # a person reviews each sampled production run that fails one of these
