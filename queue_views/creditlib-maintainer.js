@@ -27,9 +27,10 @@ function isFrom(message, kinds) {
   return kinds.indexOf(kind) !== -1;
 }
 
-// The agent works on a copy of the repository in a temporary folder. Show the path from the repository's root.
-function inRepository(path) {
-  return String(path).replace(/^.*\/repo\//, '');
+// The agent works on a copy of the library in a sandbox, under /work. Show the path from there.
+// A run from before the sandbox worked in a temporary checkout, under .../repo.
+function inWorkFolder(path) {
+  return String(path).replace(/^\/work\/|^.*\/repo\//, '');
 }
 
 // The lines that an edit removed and the lines that it added, without the lines that are the same at each end.
@@ -58,7 +59,7 @@ function Change(props) {
   var args = props.call.args;
   var lines = changedLines(args.old_string, args.new_string !== undefined ? args.new_string : args.content);
   return h('div', { style: { border: LINE, borderRadius: 8, marginBottom: 10, overflow: 'hidden' } },
-    h('div', { style: Object.assign({}, CODE, { padding: '6px 12px', borderBottom: LINE, fontWeight: 600 }) }, inRepository(args.file_path)),
+    h('div', { style: Object.assign({}, CODE, { padding: '6px 12px', borderBottom: LINE, fontWeight: 600 }) }, inWorkFolder(args.file_path)),
     h('div', { style: CODE },
       lines.removed.map(function (line, i) { return h('div', { key: 'r' + i, style: Object.assign({ padding: '0 12px' }, REMOVED) }, '- ' + line); }),
       lines.added.map(function (line, i) { return h('div', { key: 'a' + i, style: Object.assign({ padding: '0 12px' }, ADDED) }, '+ ' + line); })));
@@ -81,9 +82,10 @@ function View(props) {
   var results = {};
   messages.forEach(function (m) { if (m.tool_call_id) results[m.tool_call_id] = text(m); });
   var calls = [].concat.apply([], messages.map(function (m) { return m.tool_calls || []; }));
-  // A file that the agent writes outside the repository is a scratch file, not part of the patch.
+  // A file that the agent deletes before it stops is a scratch file, not part of the patch.
+  var deleted = calls.filter(function (c) { return c.name === 'delete'; }).map(function (c) { return c.args.file_path; });
   var changes = calls.filter(function (c) {
-    return (c.name === 'edit_file' || c.name === 'write_file') && /\/repo\//.test(c.args.file_path);
+    return (c.name === 'edit_file' || c.name === 'write_file') && deleted.indexOf(c.args.file_path) === -1;
   });
   var commands = calls.filter(function (c) { return c.name === 'execute'; });
   return h('div', { style: { fontFamily: 'system-ui, sans-serif', fontSize: 14, padding: 24, maxWidth: 860 } },
@@ -92,7 +94,7 @@ function View(props) {
       asked.length ? marked(text(asked[asked.length - 1])) : 'No issue in this run.'),
     h(Section, { label: "The agent's summary" },
       h('div', { style: { lineHeight: 1.6, whiteSpace: 'pre-wrap' } }, replies.length ? marked(text(replies[replies.length - 1])) : 'The agent gave no summary.')),
-    h(Section, { label: 'Changes to the repository (' + changes.length + ')' },
+    h(Section, { label: 'Changes to files (' + changes.length + ')' },
       changes.length === 0 ? h('div', null, 'None.') : changes.map(function (c) { return h(Change, { key: c.id, call: c }); })),
     h(Section, { label: 'Commands (' + commands.length + ')' },
       commands.length === 0 ? h('div', null, 'None.') : commands.map(function (c) { return h(Command, { key: c.id, call: c, result: results[c.id] || '' }); })));
