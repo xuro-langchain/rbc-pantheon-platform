@@ -7,7 +7,7 @@ import { EmptyState } from '@langchain/macaw-components/EmptyState';
 import { ErrorState } from '@langchain/macaw-components/ErrorState';
 import { SkeletonRows } from '@langchain/macaw-components/Skeleton';
 import { Text } from '@langchain/macaw-components/Text';
-import { approve, drifted, loadRegistry, type Alert, type Certification, type Entry } from './registry';
+import { approve, drifted, DRIFT_WINDOW_DAYS, loadRegistry, type Alert, type Certification, type Entry } from './registry';
 
 const TIER = {
   1: { label: 'Tier 1 · customer decisions', color: 'error' },
@@ -38,8 +38,8 @@ export function App({ metadata }: { data: unknown; metadata?: RenderMetadata }) 
           Each agent that the platform certifies: its risk tier, what the gate last decided, and how production
           compares with the certified build. If an agent's tier needs approval, a certified build goes to
           Production after a person approves it here. Scores are the share of runs that pass. Production scores
-          cover all production runs, not only recent ones. You see what your role allows, and a score never
-          needs trace content.
+          cover the last {DRIFT_WINDOW_DAYS} days. A check that falls below its certified score raises an alert
+          here. You see what your role allows, and a score never needs trace content.
         </Text>
       </header>
 
@@ -53,14 +53,39 @@ export function App({ metadata }: { data: unknown; metadata?: RenderMetadata }) 
             <Summary label="Registered" value={entries.length} />
             <Summary label="Certified" value={certified} />
             <Summary label="Latest change blocked" value={blocked} />
-            <Summary label="Drifting in production" value={drifting} />
+            <Summary label="Agents with an alert" value={drifting} />
           </div>
+          <Alerts entries={entries} />
           {entries.map((entry) => (
             <AgentCard key={entry.agent.id} entry={entry} workspaceId={metadata?.workspaceId} onApproved={load} />
           ))}
         </>
       )}
     </main>
+  );
+}
+
+// One alert for each check that is drifting: which agent, which check, and how far it fell.
+// The app works out the alerts each time it loads. Nothing sends them, so they need no channel and no key.
+function Alerts({ entries }: { entries: Entry[] }) {
+  const alerts = entries.flatMap((entry) => drifted(entry).map((check) => ({ entry, check })));
+  if (alerts.length === 0) return null;
+  return (
+    <Card intent="neutral" className="flex flex-col gap-space-2 border-l-4 border-l-error">
+      <Text variant="sm" className="font-medium">
+        {alerts.length === 1 ? '1 alert' : `${alerts.length} alerts`}
+      </Text>
+      {alerts.map(({ entry, check }) => {
+        const live = entry.production.scores[check];
+        return (
+          <Text key={`${entry.agent.id}/${check}`} variant="sm">
+            <span className="font-medium">{entry.agent.name}</span>: <span className="font-mono text-xs">{check}</span>{' '}
+            passed on {percent(live.avg)} of {live.n} production runs in the last {DRIFT_WINDOW_DAYS} days. The
+            certified build passed on {percent(entry.certification!.scores[check])}. Recertify the agent.
+          </Text>
+        );
+      })}
+    </Card>
   );
 }
 
@@ -178,7 +203,7 @@ function AgentCard(props: { entry: Entry; workspaceId?: string; onApproved: () =
         <table className="w-full text-left text-sm">
           <thead>
             <tr className="border-b border-default">
-              {['Check', 'At certification', 'In production, all runs', ''].map((heading) => (
+              {['Check', 'At certification', `In production, last ${DRIFT_WINDOW_DAYS} days`, ''].map((heading) => (
                 <th key={heading} className="py-space-2 pr-space-4 font-medium text-tertiary">
                   {heading}
                 </th>
