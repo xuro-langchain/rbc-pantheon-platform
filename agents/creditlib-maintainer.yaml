@@ -1,5 +1,5 @@
 name: creditlib-maintainer
-title: creditlib maintainer
+title: Creditlib Maintainer
 description: Patches creditlib, the statement library, from analysts' issues.
 owner: credit-analytics-engineering
 source: github.com/xuro-langchain/rbc-credit-memo-agent

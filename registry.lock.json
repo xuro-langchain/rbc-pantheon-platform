@@ -1,7 +1,7 @@
 {
   "branch-faq": {
     "name": "branch-faq",
-    "title": "Branch FAQ",
+    "title": "Branch FAQ Agent",
     "description": "Answers branch staff questions about products, fees and procedures.",
     "owner": "retail-banking-ai",
     "source": "assist-builder/branch-faq",
@@ -16,7 +16,7 @@
   },
   "credit-memo": {
     "name": "credit-memo",
-    "title": "Credit memo",
+    "title": "Credit Memo Agent",
     "description": "Drafts commercial credit memos for credit committee.",
     "owner": "commercial-banking-ai",
     "source": "github.com/xuro-langchain/rbc-credit-memo-agent",
@@ -42,7 +42,7 @@
   },
   "creditlib-maintainer": {
     "name": "creditlib-maintainer",
-    "title": "creditlib maintainer",
+    "title": "Creditlib Maintainer",
     "description": "Patches creditlib, the statement library, from analysts' issues.",
     "owner": "credit-analytics-engineering",
     "source": "github.com/xuro-langchain/rbc-credit-memo-agent",
