@@ -1,8 +1,8 @@
 // Reads the registry from LangSmith with the viewer's own permissions.
 //
 // An agent is in the registry if its Production environment has a `Risk_Tier` tag
-// (register.py sets it). The certification comes from the latest certified
-// experiment on the agent's certification dataset (gate/certify.py marks it).
+// (register.py sets it). The gate writes its decisions on the experiments of the
+// agent's certification dataset (gate/certify.py), and the registry reads them there.
 // The production scores come from the Production environment's feedback statistics.
 
 export type Agent = {
@@ -23,9 +23,17 @@ export type Certification = {
   scores: Record<string, number>;
 };
 
+// The gate's latest decision. It can be newer than the certification: a blocked attempt, for example.
+export type Attempt = { experimentId: string; at: string; commit: string; passed: boolean; blockedBy: string[] };
+
 export type Production = { runs: number; scores: Record<string, { avg: number; n: number }> };
 
-export type Entry = { agent: Agent; certification: Certification | null; production: Production };
+export type Entry = {
+  agent: Agent;
+  certification: Certification | null;
+  latest: Attempt | null;
+  production: Production;
+};
 
 type LangSmithAgent = {
   id: string;
@@ -39,6 +47,14 @@ type Project = { run_count?: number; feedback_stats?: Record<string, { avg: numb
 
 const get = <T,>(path: string, params: Record<string, string> = {}) =>
   window.langsmith.call(`GET ${path}`, { params }) as Promise<T>;
+
+// An agent is certified on its own dataset, or on the dataset of a Harbor suite.
+async function certificationDataset(agentId: string): Promise<string | undefined> {
+  const [own] = await get<{ id: string }[]>('/api/v1/datasets', { name: `${agentId}-certification` });
+  if (own) return own.id;
+  const [suite] = await get<{ id: string }[]>('/api/v1/datasets', { name_contains: `${agentId}-harbor-` });
+  return suite?.id;
+}
 
 async function registered(agent: LangSmithAgent): Promise<Agent | null> {
   const project = (environment: string) =>
@@ -54,36 +70,49 @@ async function registered(agent: LangSmithAgent): Promise<Agent | null> {
   const tier = tags.find((tag) => tag.key === 'Risk_Tier')?.values[0]?.value;
   if (!tier) return null;
 
-  const [dataset] = await get<{ id: string }[]>('/api/v1/datasets', { name: `${agent.id}-certification` });
-  if (!dataset) return null;
+  const datasetId = await certificationDataset(agent.id);
+  if (!datasetId) return null;
 
   return {
     id: agent.id,
     name: agent.name,
     owner: agent.owner ?? '—',
     tier: Number(tier),
-    datasetId: dataset.id,
+    datasetId,
     stagingProjectId: staging,
     productionProjectId: production,
   };
 }
 
-async function certification(agent: Agent): Promise<Certification | null> {
+async function gateDecisions(agent: Agent): Promise<Pick<Entry, 'certification' | 'latest'>> {
   const experiments = await get<Experiment[]>('/api/v1/sessions', {
     reference_dataset: agent.datasetId,
     sort_by: 'start_time',
     sort_by_desc: 'true',
     limit: '50',
   });
-  const certified = experiments.find((e) => e.extra?.metadata?.certified === 'true');
-  if (!certified) return null;
-  const meta = certified.extra!.metadata!;
+  const marks = (e: Experiment) => e.extra?.metadata ?? {};
+  const certified = experiments.find((e) => marks(e).certified === 'true');
+  const gated = experiments.find((e) => marks(e).gate);
   return {
-    experimentId: certified.id,
-    at: certified.start_time,
-    policy: meta.policy_version,
-    commit: meta.git_sha,
-    scores: JSON.parse(meta.scores),
+    certification: certified
+      ? {
+          experimentId: certified.id,
+          at: certified.start_time,
+          policy: marks(certified).policy_version,
+          commit: marks(certified).git_sha,
+          scores: JSON.parse(marks(certified).scores),
+        }
+      : null,
+    latest: gated
+      ? {
+          experimentId: gated.id,
+          at: gated.start_time,
+          commit: marks(gated).git_sha,
+          passed: marks(gated).gate === 'passed',
+          blockedBy: JSON.parse(marks(gated).blocked_by ?? '[]'),
+        }
+      : null,
   };
 }
 
@@ -103,7 +132,7 @@ export async function loadRegistry(): Promise<Entry[]> {
     // One agent at a time. Parallel calls reach the rate limit sooner.
     const agent = await registered(item);
     if (!agent) continue;
-    entries.push({ agent, certification: await certification(agent), production: await production(agent) });
+    entries.push({ agent, ...(await gateDecisions(agent)), production: await production(agent) });
   }
   return entries.sort((a, b) => a.agent.tier - b.agent.tier || a.agent.name.localeCompare(b.agent.name));
 }

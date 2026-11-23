@@ -1,7 +1,7 @@
 """What the gate reads from LangSmith experiments, and the marks that it writes on them.
 
 The gate keeps its state on the experiment itself, in the experiment's metadata:
-`fingerprint`, `gate` (passed or blocked), `certified`, `scores` and `harbor`.
+`fingerprint`, `gate` (passed or blocked), `blocked_by`, `certified`, `scores` and `harbor`.
 """
 from __future__ import annotations
 

@@ -19,14 +19,20 @@ def score_check(key: str, kind: str, by_run: dict, runs: int, required: float,
     A check must score all runs. An incomplete check fails.
     """
     mean = round(sum(by_run.values()) / len(by_run), 3) if by_run else None
-    complete = len(by_run) == runs
-    if kind == "hard":
-        passed = complete and mean == 1.0
+    full_marks = sum(score == 1 for score in by_run.values())
+    regressed = baseline is not None and mean is not None and baseline - mean > max_regression
+    if len(by_run) < runs:
+        why = f"only {len(by_run)} of {runs} runs have a score"
+    elif kind == "hard" and full_marks < runs:
+        why = f"{full_marks} of {runs} runs passed, and every run must pass"
+    elif kind == "soft" and mean < required:
+        why = f"the mean is {mean}, and the floor is {required}"
+    elif kind == "soft" and regressed:
+        why = f"the mean is {mean}, which is more than {max_regression} below the certified baseline of {baseline}"
     else:
-        regressed = baseline is not None and mean is not None and baseline - mean > max_regression
-        passed = complete and mean is not None and mean >= required and not regressed
+        why = None
     return {"key": key, "kind": kind, "score": mean, "required": required, "baseline": baseline,
-            "scored": len(by_run), "of": runs, "pass": passed,
+            "scored": len(by_run), "of": runs, "full_marks": full_marks, "pass": why is None, "why": why,
             "failed_runs": [run for run, score in by_run.items() if score < 1][:5]}
 
 
@@ -53,6 +59,13 @@ def harbor_check(repo: pathlib.Path, suite: str) -> dict:
     trials = stats["n_trials"] if stats else 0
     graded = trials - stats["n_errors"] if stats else 0
     reward = stats["metrics"][0]["reward"] if stats and stats["metrics"] else None
+    if not trials:
+        why = "the suite ran no trials"
+    elif graded < trials:
+        why = f"only {graded} of {trials} trials were graded"
+    elif reward != 1.0:
+        why = f"the mean reward is {reward}, and every trial must get the full reward"
+    else:
+        why = None
     return {"key": f"harbor:{suite}", "kind": "hard", "score": reward, "required": 1.0, "baseline": None,
-            "scored": graded, "of": trials, "pass": bool(trials) and graded == trials and reward == 1.0,
-            "failed_runs": []}
+            "scored": graded, "of": trials, "pass": why is None, "why": why, "failed_runs": []}

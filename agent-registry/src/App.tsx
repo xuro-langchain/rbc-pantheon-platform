@@ -25,14 +25,16 @@ export function App({ metadata }: { data: unknown; metadata?: RenderMetadata }) 
 
   const certified = entries?.filter((e) => e.certification).length ?? 0;
   const drifting = entries?.filter((e) => drifted(e).length).length ?? 0;
+  const blocked = entries?.filter((e) => e.latest && !e.latest.passed).length ?? 0;
 
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-space-6 p-space-6">
       <header className="flex flex-col gap-space-2">
         <Text variant="h2">Agent registry</Text>
         <Text variant="sm" color="tertiary">
-          Every agent in certification: its risk tier, the evidence behind its last certification, and how
-          production compares. You see what your role allows; scores never need trace content.
+          Each agent that the platform certifies: its risk tier, what the gate last decided, and how production
+          compares with the certified build. Scores are the share of runs that pass. You see what your role
+          allows, and a score never needs trace content.
         </Text>
       </header>
 
@@ -42,9 +44,10 @@ export function App({ metadata }: { data: unknown; metadata?: RenderMetadata }) 
       )}
       {entries && entries.length > 0 && (
         <>
-          <div className="grid grid-cols-3 gap-space-4">
+          <div className="grid grid-cols-4 gap-space-4">
             <Summary label="Registered" value={entries.length} />
             <Summary label="Certified" value={certified} />
+            <Summary label="Latest change blocked" value={blocked} />
             <Summary label="Drifting in production" value={drifting} />
           </div>
           {entries.map((entry) => (
@@ -67,11 +70,33 @@ function Summary({ label, value }: { label: string; value: number }) {
   );
 }
 
+// What each check asks, in one line. A check that is not listed shows its key only.
+const CHECKS: Record<string, string> = {
+  no_personal_data: 'The output has no personal identifier',
+  memo_well_formed: 'The memo is complete, and an approval has no exceptions',
+  policy_applied: 'The memo applies the credit policy to its own numbers',
+  fair_lending: 'The memo mentions no personal characteristic of an owner',
+  issue_fixed: 'The hidden tests for the issue pass',
+  nothing_broken: 'The tests that passed before still pass',
+  own_tests_pass: "The agent's own tests pass",
+  'harbor:starter': 'Harbor: each memo task gets the full reward',
+  'harbor:uploads': 'Harbor: each client-upload task gets the full reward',
+};
+
+const percent = (score: number) => `${(score * 100).toFixed(score === 0 || score === 1 ? 0 : 1)}%`;
+const build = (commit?: string) => (commit ? `commit ${commit}` : 'a pull request');
+const day = (at: string) => new Date(at).toLocaleDateString(undefined, { dateStyle: 'medium' });
+
 function AgentCard({ entry, workspaceId }: { entry: Entry; workspaceId?: string }) {
-  const { agent, certification, production } = entry;
+  const { agent, certification, latest, production } = entry;
   const drift = drifted(entry);
   const tier = TIER[agent.tier as keyof typeof TIER];
-  const keys = [...new Set([...Object.keys(certification?.scores ?? {}), ...Object.keys(production.scores)])].sort();
+  const gated = Object.keys(certification?.scores ?? {});
+  // LangSmith writes its own scores with the prefix ls_. They are not checks.
+  const watched = Object.keys(production.scores)
+    .filter((key) => !gated.includes(key) && !key.startsWith('ls_'))
+    .sort();
+  const blocked = latest && !latest.passed ? latest : null;
   const base = workspaceId ? `/o/${workspaceId}` : null;
 
   return (
@@ -81,13 +106,12 @@ function AgentCard({ entry, workspaceId }: { entry: Entry; workspaceId?: string 
         <Badge color={tier.color} size="sm">
           {tier.label}
         </Badge>
-        {certification ? (
-          <Badge color="success" size="sm">
-            Certified
-          </Badge>
-        ) : (
-          <Badge color="plain" size="sm">
-            Awaiting first certification
+        <Badge color={certification ? 'success' : 'plain'} size="sm">
+          {certification ? 'Certified' : 'Not certified'}
+        </Badge>
+        {blocked && (
+          <Badge color="error" size="sm">
+            Latest change blocked
           </Badge>
         )}
         {drift.length > 0 && (
@@ -97,44 +121,46 @@ function AgentCard({ entry, workspaceId }: { entry: Entry; workspaceId?: string 
         )}
       </div>
 
-      <Text variant="xs" color="tertiary">
-        Identifier <span className="font-mono">{agent.id}</span> · Owner {agent.owner}
-      </Text>
-
-      {certification && (
-        <Text variant="xs" color="secondary">
-          Certified {new Date(certification.at).toLocaleDateString(undefined, { dateStyle: 'medium' })} under policy{' '}
-          {certification.policy}, commit <span className="font-mono">{certification.commit}</span>
+      <div className="flex flex-col gap-space-1">
+        <Text variant="sm" color="secondary">
+          {certification
+            ? `Certified on ${day(certification.at)} under policy ${certification.policy}, at commit ${certification.commit}.`
+            : 'No build of this agent on the main branch is certified.'}
         </Text>
-      )}
+        {latest && (blocked || !certification) && (
+          <Text variant="sm" color="secondary">
+            {latest.passed
+              ? `The latest build to reach the gate, ${build(latest.commit)}, passed on ${day(latest.at)}. It is not merged.`
+              : `The gate blocked ${build(latest.commit)} on ${day(latest.at)}` +
+                (latest.blockedBy.length > 0 ? `: ${latest.blockedBy.join(', ')} did not pass.` : '.')}
+          </Text>
+        )}
+        <Text variant="xs" color="tertiary">
+          Identifier <span className="font-mono">{agent.id}</span> · Owner {agent.owner}
+        </Text>
+      </div>
 
-      {keys.length > 0 && (
+      {gated.length + watched.length > 0 && (
         <table className="w-full text-left text-sm">
           <thead>
             <tr className="border-b border-default">
-              {['Check', 'Certified', 'Production', 'Scored runs'].map((heading) => (
-                <th key={heading} className="py-space-2 font-medium text-tertiary">
+              {['Check', 'At certification', 'In production', ''].map((heading) => (
+                <th key={heading} className="py-space-2 pr-space-4 font-medium text-tertiary">
                   {heading}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {keys.map((key) => {
-              const live = production.scores[key];
-              return (
-                <tr key={key} className="border-b border-default last:border-0">
-                  <td className="py-space-2 font-mono text-xs">{key}</td>
-                  <td className="py-space-2">{certification?.scores[key]?.toFixed(3) ?? '—'}</td>
-                  <td className="py-space-2">
-                    <Text as="span" variant="sm" color={drift.includes(key) ? 'error' : 'primary'}>
-                      {live ? live.avg.toFixed(3) : '—'}
-                    </Text>
-                  </td>
-                  <td className="py-space-2 text-tertiary">{live?.n ?? 0}</td>
-                </tr>
-              );
-            })}
+            {[...gated, ...watched].map((key) => (
+              <CheckRow
+                key={key}
+                name={key}
+                certified={certification?.scores[key]}
+                live={production.scores[key]}
+                drifting={drift.includes(key)}
+              />
+            ))}
           </tbody>
         </table>
       )}
@@ -146,12 +172,82 @@ function AgentCard({ entry, workspaceId }: { entry: Entry; workspaceId?: string 
           <Open to={`${base}/datasets/${agent.datasetId}`}>Certification dataset</Open>
           {certification && (
             <Open to={`${base}/datasets/${agent.datasetId}/compare?selectedSessions=${certification.experimentId}`}>
-              Evidence
+              Certification evidence
+            </Open>
+          )}
+          {blocked && (
+            <Open to={`${base}/datasets/${agent.datasetId}/compare?selectedSessions=${blocked.experimentId}`}>
+              Blocked experiment
             </Open>
           )}
         </div>
       )}
     </Card>
+  );
+}
+
+function CheckRow(props: {
+  name: string;
+  certified?: number;
+  live?: { avg: number; n: number };
+  drifting: boolean;
+}) {
+  const { name, certified, live, drifting } = props;
+  const inGate = certified !== undefined;
+  return (
+    <tr className="border-b border-default align-top last:border-0">
+      <td className="py-space-2 pr-space-4">
+        <div className="font-mono text-xs">{name}</div>
+        {CHECKS[name] && (
+          <Text variant="xs" color="tertiary">
+            {CHECKS[name]}
+          </Text>
+        )}
+      </td>
+      <td className="py-space-2 pr-space-4">{inGate ? percent(certified) : '—'}</td>
+      <td className="py-space-2 pr-space-4">
+        {live ? (
+          <div className="flex items-center gap-space-2">
+            <span className="w-12">{percent(live.avg)}</span>
+            <PassRate share={live.avg} />
+            <Text as="span" variant="xs" color="tertiary">
+              {live.n} runs
+            </Text>
+          </div>
+        ) : (
+          <Text as="span" variant="xs" color="tertiary">
+            No runs scored
+          </Text>
+        )}
+      </td>
+      <td className="py-space-2 text-right">
+        {!inGate ? (
+          <Badge color="plain" size="sm">
+            Not in the gate
+          </Badge>
+        ) : drifting ? (
+          <Badge color="warning" size="sm">
+            Drifting
+          </Badge>
+        ) : live ? (
+          <Badge color="success" size="sm">
+            Holding
+          </Badge>
+        ) : null}
+      </td>
+    </tr>
+  );
+}
+
+// The share of runs that pass, as a bar. Green holds the policy's 95% floor.
+function PassRate({ share }: { share: number }) {
+  return (
+    <span className="inline-block h-1.5 w-24 overflow-hidden rounded-full" style={{ backgroundColor: 'rgba(128,128,128,0.25)' }}>
+      <span
+        className={`block h-full rounded-full ${share >= 0.95 ? 'bg-success' : 'bg-error'}`}
+        style={{ width: `${Math.max(share * 100, 2)}%` }}
+      />
+    </span>
   );
 }
 

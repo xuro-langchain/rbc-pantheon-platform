@@ -17,10 +17,12 @@ import {
   type NormalizedToolCall,
 } from '../lib/messages';
 import { ErrorBanner } from './ErrorBanner';
+import { Flagged } from './Flagged';
 import { MemoView, memoFrom } from './MemoView';
 import { Spinner } from '@langchain/macaw-components/Spinner';
 
 interface Props {
+  runId?: string;
   inputs: Record<string, unknown> | null;
   outputs: Record<string, unknown> | null;
   error?: string | null;
@@ -264,23 +266,24 @@ function CollapsibleSection({
 
 // ── RunViewer ────────────────────────────────────────────────────────────────
 
-export function RunViewer({ inputs, outputs, error, loading }: Props) {
+export function RunViewer({ runId, inputs, outputs, error, loading }: Props) {
   const [inputMode, setInputMode] = useState<IOMode>('expanded');
   const [outputMode, setOutputMode] = useState<IOMode>('collapsed');
   const memo = memoFrom(outputs);
 
   return (
     <div className="flex h-full flex-col">
+      {runId && <Flagged runId={runId} />}
       {memo && <MemoView memo={memo} />}
       <CollapsibleSection
-        title="Inputs"
+        title="The request"
         data={inputs}
         mode={inputMode}
         onModeChange={setInputMode}
         loading={loading}
       />
       <CollapsibleSection
-        title="Outputs"
+        title="The full conversation"
         data={outputs}
         mode={outputMode}
         onModeChange={setOutputMode}

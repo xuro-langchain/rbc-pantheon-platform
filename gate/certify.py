@@ -118,7 +118,7 @@ def run_on_harbor(client: Client, subject: Subject, print_: str) -> str:
     experiment = job and harbor_experiment(client, subject.registered["dataset_id"], job)
     if experiment is None:
         sys.exit("The Harbor suite made no experiment in LangSmith. Look at the job log.")
-    mark(client, experiment, {"fingerprint": print_, "policy_version": subject.policy["version"]})
+    mark(client, experiment, {"fingerprint": print_, "policy_version": subject.policy["version"], "git_sha": COMMIT})
     return experiment.name
 
 
@@ -178,7 +178,8 @@ def main() -> None:
     passed = bool(runs) and all(check["pass"] for check in checks)
 
     # Record the decision: on the experiment, and in the evidence record.
-    marks = {"gate": "passed" if passed else "blocked", "harbor": json.dumps(harbor)}
+    marks = {"gate": "passed" if passed else "blocked", "harbor": json.dumps(harbor),
+             "blocked_by": json.dumps([check["key"] for check in checks if not check["pass"]])}
     if passed and args.certify:
         marks |= {"certified": "true", "scores": json.dumps({check["key"]: check["score"] for check in checks})}
     mark(client, experiment, marks)

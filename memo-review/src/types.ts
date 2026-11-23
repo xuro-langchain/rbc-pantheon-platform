@@ -111,6 +111,7 @@ export interface FeedbackItem {
   value: string | null;
   comment: string | null;
   created_at: string;
+  feedback_source?: { type?: string | null } | null;
 }
 
 /** Display label for a list/stub item before or after hydrate. */
@@ -118,6 +119,9 @@ export function itemLabel(item: QueueItem): string {
   if (item.name) return item.name;
   if (item.item_type === 'THREAD') {
     return item.thread_id ? item.thread_id.slice(0, 12) : item.id.slice(0, 8);
+  }
+  if (item.start_time) {
+    return new Date(item.start_time).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   }
   return item.run_id ? item.run_id.slice(0, 8) : item.id.slice(0, 8);
 }

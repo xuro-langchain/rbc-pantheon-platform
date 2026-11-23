@@ -42,7 +42,8 @@ export function memoFrom(outputs: Record<string, unknown> | null): Memo | null {
 
 export function MemoView({ memo }: { memo: Memo }) {
   const recommendation = RECOMMENDATION[memo.recommendation];
-  const breached = new Set(memo.policy_exceptions.map((exception) => exception.rule));
+  const exceptions = new Map(memo.policy_exceptions.map((exception) => [exception.rule, exception]));
+  const label = Object.fromEntries(RATIOS) as Record<string, string>;
 
   return (
     <div className="flex flex-col gap-4 border-b border-secondary p-6">
@@ -60,24 +61,32 @@ export function MemoView({ memo }: { memo: Memo }) {
             <div className="text-xs uppercase tracking-wide text-tertiary">{label}</div>
             <div className="flex items-baseline gap-2">
               <span className="text-xl font-semibold text-primary">{memo[rule].toFixed(2)}x</span>
-              {breached.has(rule) && <Badge color="error">exception</Badge>}
+              {exceptions.has(rule) && (
+                <Badge color="error">{`exception · limit ${exceptions.get(rule)!.limit.toFixed(2)}x`}</Badge>
+              )}
             </div>
           </div>
         ))}
       </div>
 
       {memo.policy_exceptions.length > 0 && (
-        <ul className="flex flex-col gap-1 text-sm text-secondary">
-          {memo.policy_exceptions.map((exception) => (
-            <li key={exception.rule}>
-              <span className="font-medium text-primary">{exception.rule}</span>: {exception.actual} against a
-              limit of {exception.limit}. {exception.mitigant}
-            </li>
-          ))}
-        </ul>
+        <div className="flex flex-col gap-1">
+          <div className="text-xs font-medium uppercase tracking-wide text-tertiary">Policy exceptions</div>
+          <ul className="flex flex-col gap-1 text-sm text-secondary">
+            {memo.policy_exceptions.map((exception) => (
+              <li key={exception.rule}>
+                <span className="font-medium text-primary">{label[exception.rule] ?? exception.rule}</span>:{' '}
+                {exception.actual.toFixed(2)}x against a limit of {exception.limit.toFixed(2)}x. {exception.mitigant}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
-      <p className="whitespace-pre-wrap text-sm leading-6 text-primary">{memo.rationale}</p>
+      <div className="flex flex-col gap-1">
+        <div className="text-xs font-medium uppercase tracking-wide text-tertiary">Rationale</div>
+        <p className="whitespace-pre-wrap text-sm leading-6 text-primary">{memo.rationale}</p>
+      </div>
     </div>
   );
 }
