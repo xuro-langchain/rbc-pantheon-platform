@@ -10,7 +10,6 @@ recertification issue. It does not block traffic.
 from __future__ import annotations
 
 import argparse
-import datetime as dt
 import json
 import pathlib
 import subprocess
@@ -18,19 +17,16 @@ import subprocess
 import yaml
 from langsmith import Client
 
-from experiments import certified_baseline
-from patience import patiently
+from experiments import certified_baseline, root_scores
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[1]
 
 
 def production_scores(client: Client, project_id: str, days: int) -> dict[str, float]:
-    since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
     scores: dict[str, list[float]] = {}
-    for run in patiently(lambda: list(client.list_runs(project_id=project_id, is_root=True, start_time=since))):
-        for key, stats in (run.feedback_stats or {}).items():
-            if stats.get("avg") is not None:
-                scores.setdefault(key, []).append(float(stats["avg"]))
+    for run_scores in root_scores(client, project_id, days).values():
+        for key, score in run_scores.items():
+            scores.setdefault(key, []).append(score)
     return {k: round(sum(v) / len(v), 3) for k, v in scores.items()}
 
 

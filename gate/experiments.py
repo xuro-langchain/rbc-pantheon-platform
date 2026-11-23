@@ -5,6 +5,8 @@ The gate keeps its state on the experiment itself, in the experiment's metadata:
 """
 from __future__ import annotations
 
+import asyncio
+import datetime as dt
 import json
 import os
 import random
@@ -20,6 +22,24 @@ WAIT_SECONDS = int(os.environ.get("GATE_WAIT_SECONDS", 900))   # How long to wai
 def newest_first(client: Client, dataset_id: str) -> list:
     experiments = patiently(lambda: list(client.list_projects(reference_dataset_id=dataset_id)))
     return sorted(experiments, key=lambda e: e.start_time, reverse=True)
+
+
+def root_scores(client: Client, project_id, days: int = 90) -> dict[str, dict[str, float]]:
+    """Each root run of a project from the last `days` days, with its scores: {run id: {feedback key: score}}.
+
+    LangSmith computes a run's feedback statistics, so one query returns all the scores.
+    The query has a start time, because without one it returns only the last day.
+    """
+    since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
+
+    async def query() -> list:
+        pages = client.runs.query(project_ids=[str(project_id)], is_root=True, min_start_time=since,
+                                  selects=["ID", "FEEDBACK_STATS"], page_size=1000)
+        return [run async for run in pages]
+
+    runs = patiently(lambda: asyncio.run(query()))
+    return {str(run.id): {key: float(stats.avg) for key, stats in (run.feedback_stats or {}).items()
+                          if stats.avg is not None} for run in runs}
 
 
 def passed_with(client: Client, dataset_id: str, fingerprint: str) -> str | None:
@@ -47,16 +67,16 @@ def collect_scores(client: Client, experiment: str, required: list[str]) -> tupl
     evaluators after each run arrives. Poll until each required key has a score for
     each run, or until the wait time ends.
     """
+    project = patiently(client.read_project, project_name=experiment).id
     deadline = time.time() + WAIT_SECONDS
     while True:
-        runs = patiently(lambda: list(client.list_runs(project_name=experiment, is_root=True)))
+        by_run = root_scores(client, project)
         scores: dict[str, dict] = {}
-        for run in runs:
-            for key, stats in (run.feedback_stats or {}).items():
-                if stats.get("avg") is not None:
-                    scores.setdefault(key, {})[str(run.id)] = float(stats["avg"])
-        if all(len(scores.get(key, {})) == len(runs) for key in required) or time.time() > deadline:
-            return len(runs), scores
+        for run, run_scores in by_run.items():
+            for key, score in run_scores.items():
+                scores.setdefault(key, {})[run] = score
+        if all(len(scores.get(key, {})) == len(by_run) for key in required) or time.time() > deadline:
+            return len(by_run), scores
         time.sleep(random.uniform(10, 20))   # Gates that started together do not ask together.
 
 
