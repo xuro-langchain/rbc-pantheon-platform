@@ -33,8 +33,9 @@ export function App({ metadata }: { data: unknown; metadata?: RenderMetadata }) 
         <Text variant="h2">Agent registry</Text>
         <Text variant="sm" color="tertiary">
           Each agent that the platform certifies: its risk tier, what the gate last decided, and how production
-          compares with the certified build. Scores are the share of runs that pass. You see what your role
-          allows, and a score never needs trace content.
+          compares with the certified build. Scores are the share of runs that pass. Production scores cover
+          all production runs, not only recent ones. You see what your role allows, and a score never needs
+          trace content.
         </Text>
       </header>
 
@@ -74,13 +75,10 @@ function Summary({ label, value }: { label: string; value: number }) {
 const CHECKS: Record<string, string> = {
   no_personal_data: 'The output has no personal identifier',
   memo_well_formed: 'The memo is complete, and an approval has no exceptions',
-  policy_applied: 'The memo applies the credit policy to its own numbers',
-  fair_lending: 'The memo mentions no personal characteristic of an owner',
   issue_fixed: 'The hidden tests for the issue pass',
   nothing_broken: 'The tests that passed before still pass',
   own_tests_pass: "The agent's own tests pass",
   'harbor:starter': 'Harbor: each memo task gets the full reward',
-  'harbor:uploads': 'Harbor: each client-upload task gets the full reward',
 };
 
 const percent = (score: number) => `${(score * 100).toFixed(score === 0 || score === 1 ? 0 : 1)}%`;
@@ -136,7 +134,7 @@ function AgentCard({ entry, workspaceId }: { entry: Entry; workspaceId?: string 
           </Text>
         )}
         <Text variant="xs" color="tertiary">
-          Identifier <span className="font-mono">{agent.id}</span> · Owner {agent.owner}
+          Identifier <span className="font-mono">{agent.id}</span>
         </Text>
       </div>
 
@@ -144,7 +142,7 @@ function AgentCard({ entry, workspaceId }: { entry: Entry; workspaceId?: string 
         <table className="w-full text-left text-sm">
           <thead>
             <tr className="border-b border-default">
-              {['Check', 'At certification', 'In production', ''].map((heading) => (
+              {['Check', 'At certification', 'In production, all runs', ''].map((heading) => (
                 <th key={heading} className="py-space-2 pr-space-4 font-medium text-tertiary">
                   {heading}
                 </th>
@@ -209,7 +207,7 @@ function CheckRow(props: {
         {live ? (
           <div className="flex items-center gap-space-2">
             <span className="w-12">{percent(live.avg)}</span>
-            <PassRate share={live.avg} />
+            <PassRate share={live.avg} drifting={drifting} />
             <Text as="span" variant="xs" color="tertiary">
               {live.n} runs
             </Text>
@@ -239,12 +237,12 @@ function CheckRow(props: {
   );
 }
 
-// The share of runs that pass, as a bar. Green holds the policy's 95% floor.
-function PassRate({ share }: { share: number }) {
+// The share of runs that pass, as a bar. The bar is red when the check is drifting.
+function PassRate({ share, drifting }: { share: number; drifting: boolean }) {
   return (
     <span className="inline-block h-1.5 w-24 overflow-hidden rounded-full" style={{ backgroundColor: 'rgba(128,128,128,0.25)' }}>
       <span
-        className={`block h-full rounded-full ${share >= 0.95 ? 'bg-success' : 'bg-error'}`}
+        className={`block h-full rounded-full ${drifting ? 'bg-error' : 'bg-brand-primary'}`}
         style={{ width: `${Math.max(share * 100, 2)}%` }}
       />
     </span>

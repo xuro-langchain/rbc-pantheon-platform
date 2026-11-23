@@ -35,9 +35,31 @@ const RATIOS = [
   ['current_ratio', 'Current ratio'],
 ] as const;
 
+const isNumber = (value: unknown) => typeof value === 'number';
+const isString = (value: unknown) => typeof value === 'string';
+
+const isException = (value: unknown) => {
+  const exception = (value ?? {}) as Record<string, unknown>;
+  return isString(exception.rule) && isNumber(exception.actual) && isNumber(exception.limit) && isString(exception.mitigant);
+};
+
+// Returns the memo only if it has each field that the view reads, with the right type.
+// For any other output, the caller shows the raw output.
 export function memoFrom(outputs: Record<string, unknown> | null): Memo | null {
-  const memo = outputs?.structured_response as Memo | undefined;
-  return memo?.recommendation ? memo : null;
+  const memo = outputs?.structured_response;
+  if (typeof memo !== 'object' || memo === null) return null;
+  const field = memo as Record<string, unknown>;
+  const complete =
+    isString(field.borrower_id) &&
+    isString(field.sector) &&
+    isString(field.rationale) &&
+    isNumber(field.fiscal_year) &&
+    isNumber(field.risk_rating) &&
+    RATIOS.every(([ratio]) => isNumber(field[ratio])) &&
+    Object.keys(RECOMMENDATION).includes(String(field.recommendation)) &&
+    Array.isArray(field.policy_exceptions) &&
+    field.policy_exceptions.every(isException);
+  return complete ? (memo as Memo) : null;
 }
 
 export function MemoView({ memo }: { memo: Memo }) {
@@ -50,7 +72,7 @@ export function MemoView({ memo }: { memo: Memo }) {
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-lg font-semibold text-primary">{memo.borrower_id}</span>
         <span className="text-sm text-tertiary">
-          {memo.sector.replace('_', ' ')} · fiscal year {memo.fiscal_year} · risk rating {memo.risk_rating}
+          {memo.sector.replace(/_/g, ' ')} · fiscal year {memo.fiscal_year} · risk rating {memo.risk_rating}
         </span>
         <Badge color={recommendation.color}>{recommendation.label}</Badge>
       </div>

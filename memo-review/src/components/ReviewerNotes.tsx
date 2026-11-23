@@ -22,7 +22,7 @@ interface Props {
 // Mirrors LangSmith's RunNotesCrud: a per-run comment thread built on the
 // regular feedback API under the reserved "note" key (comment-only, no score).
 // THREAD items omit this panel — same as the product annotation queue UI.
-const NOTE_KEY = 'note';
+export const NOTE_KEY = 'note';
 
 export function ReviewerNotes({ runId, traceId, sessionId, startTime }: Props) {
   const [notes, setNotes] = useState<FeedbackItem[]>([]);

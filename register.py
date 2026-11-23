@@ -27,103 +27,108 @@ import yaml
 from langsmith import Client, NotFoundError
 
 HERE = pathlib.Path(__file__).resolve().parent
-client = Client()
+LIST_KEYS = ("hard_fail", "soft_fail", "review", "review_each_run", "harbor", "apps")
 
 
-def call(method: str, path: str, **kw):
-    response = client.request_with_retries(method, path, **kw)
-    return response.json() if response.content else None
+def normalised(agent: dict) -> dict:
+    """A registration with each list key present, so that a reader of the lock needs no defaults."""
+    return {**agent, **{key: agent.get(key, []) for key in LIST_KEYS}}
 
 
-def tag_value(key: str, value: str) -> str:
-    """Return the ID of a tag value. Make the tag key and the tag value if they do not exist."""
-    keys = {k["key"]: k["id"] for k in call("GET", "/workspaces/current/tag-keys")}
-    key_id = keys.get(key) or call("POST", "/workspaces/current/tag-keys", json={"key": key})["id"]
-    values = {v["value"]: v["id"] for v in call("GET", f"/workspaces/current/tag-keys/{key_id}/tag-values")}
-    return values.get(value) or call("POST", f"/workspaces/current/tag-keys/{key_id}/tag-values",
-                                     json={"value": value})["id"]
+class Registrar:
+    """Makes the LangSmith resources for a registration."""
 
+    def __init__(self, client: Client):
+        self.client = client
 
-def tag(resource_type: str, resource_id: str, *value_ids: str) -> None:
-    for value_id in value_ids:
-        call("POST", "/workspaces/current/taggings", json={
-            "tag_value_id": value_id, "resource_type": resource_type, "resource_id": resource_id})
+    def call(self, method: str, path: str, **kw):
+        response = self.client.request_with_retries(method, path, **kw)
+        return response.json() if response.content else None
 
+    def tag_value(self, key: str, value: str) -> str:
+        """Return the ID of a tag value. Make the tag key and the tag value if they do not exist."""
+        keys = {k["key"]: k["id"] for k in self.call("GET", "/workspaces/current/tag-keys")}
+        key_id = keys.get(key) or self.call("POST", "/workspaces/current/tag-keys", json={"key": key})["id"]
+        values = {v["value"]: v["id"] for v in self.call("GET", f"/workspaces/current/tag-keys/{key_id}/tag-values")}
+        return values.get(value) or self.call("POST", f"/workspaces/current/tag-keys/{key_id}/tag-values",
+                                              json={"value": value})["id"]
 
-def langsmith_agent(agent: dict):
-    """The LangSmith agent for a registration. Make it if it does not exist, and keep its name the same as the title."""
-    try:
-        record = client.agents.retrieve(agent["name"])
-    except NotFoundError:
-        return client.agents.create(id=agent["name"], name=agent["title"], source_type="EXTERNAL",
-                                    agent_type=agent.get("type", "custom").upper())
-    return record if record.name == agent["title"] else client.agents.update(agent["name"], name=agent["title"])
+    def tag(self, resource_type: str, resource_id: str, *value_ids: str) -> None:
+        for value_id in value_ids:
+            self.call("POST", "/workspaces/current/taggings", json={
+                "tag_value_id": value_id, "resource_type": resource_type, "resource_id": resource_id})
 
+    def langsmith_agent(self, agent: dict):
+        """The LangSmith agent for a registration. Make it if it does not exist, and keep its name the same as the title."""
+        agents = self.client.agents
+        try:
+            record = agents.retrieve(agent["name"])
+        except NotFoundError:
+            return agents.create(id=agent["name"], name=agent["title"], source_type="EXTERNAL",
+                                 agent_type=agent.get("type", "custom").upper())
+        return record if record.name == agent["title"] else agents.update(agent["name"], name=agent["title"])
 
-def dataset(name: str) -> str:
-    found = call("GET", "/datasets", params={"name": name})
-    return found[0]["id"] if found else call("POST", "/datasets", json={"name": name, "data_type": "kv"})["id"]
+    def dataset(self, name: str) -> str:
+        found = self.call("GET", "/datasets", params={"name": name})
+        return found[0]["id"] if found else self.call("POST", "/datasets", json={"name": name, "data_type": "kv"})["id"]
 
+    def review_queue(self, agent: dict) -> str | None:
+        """The queue where people review this agent's production runs. A reviewer gives a verdict for each check.
 
-def review_queue(agent: dict) -> str | None:
-    """The queue where people review this agent's production runs. A reviewer gives a verdict for each check.
+        `review` lists checks that an evaluator scores: a run that fails one goes to the queue.
+        `review_each_run` lists checks that only a person can make: each production run goes to the queue.
+        """
+        checks = agent["review"] + agent["review_each_run"]
+        if not checks:
+            return None
+        title, each_run = agent["title"], agent["review_each_run"]
+        which = f"Each production run of {title}" if each_run else f"Production runs of {title} that failed a check"
+        queue = {
+            "name": f"{agent['name']}: review",
+            "description": f"{which}. An automation adds them.",
+            "rubric_instructions": "Read what the agent produced. For each check, give your own verdict: pass (1) or fail (0). "
+                                   "If an evaluator gave a verdict, yours is saved next to it and does not replace it. "
+                                   "Use the note to say why.",
+            "rubric_items": [{"feedback_key": key, "description": f"Your verdict on {key}"} for key in checks],
+        }
+        found = self.call("GET", "/annotation-queues", params={"name": queue["name"]})
+        if not found:
+            return self.call("POST", "/annotation-queues", json=queue)["id"]
+        self.call("PATCH", f"/annotation-queues/{found[0]['id']}", json=queue)   # The checks under `review` can change.
+        return found[0]["id"]
 
-    `review` lists checks that an evaluator scores: a run that fails one goes to the queue.
-    `review_each_run` lists checks that only a person can make: each production run goes to the queue.
-    """
-    checks = agent.get("review", []) + agent.get("review_each_run", [])
-    if not checks:
-        return None
-    which = "Each production run" if agent.get("review_each_run") else "Production runs"
-    queue = {
-        "name": f"{agent['name']}: review",
-        "description": f"{which} of {agent['title']}{'' if agent.get('review_each_run') else ' that failed a check'}. "
-                       "An automation adds them.",
-        "rubric_instructions": "Read what the agent produced. For each check, give your own verdict: pass (1) or fail (0). "
-                               "If an evaluator gave a verdict, yours is saved next to it and does not replace it. "
-                               "Use the note to say why.",
-        "rubric_items": [{"feedback_key": key, "description": f"Your verdict on {key}"} for key in checks],
-    }
-    found = call("GET", "/annotation-queues", params={"name": queue["name"]})
-    if not found:
-        return call("POST", "/annotation-queues", json=queue)["id"]
-    call("PATCH", f"/annotation-queues/{found[0]['id']}", json=queue)   # The checks under `review` can change.
-    return found[0]["id"]
+    def register(self, agent: dict) -> dict:
+        """Make the resources for a normalised registration. Return the agent's entry in the lock."""
+        record = self.langsmith_agent(agent)
+        projects = {e.environment: str(e.tracer_session_id) for e in record.environments}
+        tier = self.tag_value("Risk_Tier", str(agent["tier"]))
+        for environment, project_id in projects.items():
+            sensitivity = "Sensitive" if environment == "PRODUCTION" else "Synthetic"
+            self.tag("project", project_id, self.tag_value("Data_Classification", sensitivity), tier)
 
-
-def register(agent: dict) -> dict:
-    record = langsmith_agent(agent)
-    projects = {e.environment: str(e.tracer_session_id) for e in record.environments}
-    tier = tag_value("Risk_Tier", str(agent["tier"]))
-    for environment, project_id in projects.items():
-        sensitivity = "Sensitive" if environment == "PRODUCTION" else "Synthetic"
-        tag("project", project_id, tag_value("Data_Classification", sensitivity), tier)
-
-    dataset_id = dataset(agent.get("dataset", f"{agent['name']}-certification"))
-    tag("dataset", dataset_id, tag_value("Data_Classification", "Synthetic"), record.tag_value_id)
-    queue_id = review_queue(agent)
-    if queue_id:
-        tag("queue", queue_id, record.tag_value_id)   # The queue shows on the agent's page.
-    for app in agent.get("apps", []):   # A Custom App has an ID after its first `langsmith apps push`.
-        published = HERE / app / ".langsmith/app.json"
-        if published.exists():
-            tag("custom_app", json.loads(published.read_text())["app_id"], record.tag_value_id)
-    return {
-        **agent,
-        "hard_fail": agent.get("hard_fail", []),
-        "soft_fail": agent.get("soft_fail", []),
-        "staging_project_id": projects["STAGING"],
-        "production_project_id": projects["PRODUCTION"],
-        "dataset_id": dataset_id,
-        "review": agent.get("review", []),
-        "review_queue_id": queue_id,
-    }
+        dataset_id = self.dataset(agent.get("dataset", f"{agent['name']}-certification"))
+        self.tag("dataset", dataset_id, self.tag_value("Data_Classification", "Synthetic"), record.tag_value_id)
+        queue_id = self.review_queue(agent)
+        if queue_id:
+            self.tag("queue", queue_id, record.tag_value_id)   # The queue shows on the agent's page.
+        for app in agent["apps"]:   # A Custom App has an ID after its first `langsmith apps push`.
+            published = HERE / app / ".langsmith/app.json"
+            if published.exists():
+                self.tag("custom_app", json.loads(published.read_text())["app_id"], record.tag_value_id)
+        return {
+            **agent,
+            "staging_project_id": projects["STAGING"],
+            "production_project_id": projects["PRODUCTION"],
+            "dataset_id": dataset_id,
+            "review_queue_id": queue_id,
+        }
 
 
 def main() -> None:
+    registrar = Registrar(Client())
     agents = {}
     for path in sorted((HERE / "agents").glob("*.yaml")):
-        agent = register(yaml.safe_load(path.read_text()))
+        agent = registrar.register(normalised(yaml.safe_load(path.read_text())))
         agents[agent["name"]] = agent
         print(f"{agent['name']}: tier {agent['tier']}, registered")
     (HERE / "registry.lock.json").write_text(json.dumps(agents, indent=2) + "\n")

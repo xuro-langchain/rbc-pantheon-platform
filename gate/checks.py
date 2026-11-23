@@ -21,7 +21,9 @@ def score_check(key: str, kind: str, by_run: dict, runs: int, required: float,
     mean = round(sum(by_run.values()) / len(by_run), 3) if by_run else None
     full_marks = sum(score == 1 for score in by_run.values())
     regressed = baseline is not None and mean is not None and baseline - mean > max_regression
-    if len(by_run) < runs:
+    if not by_run:
+        why = "no run has a score"
+    elif len(by_run) < runs:
         why = f"only {len(by_run)} of {runs} runs have a score"
     elif kind == "hard" and full_marks < runs:
         why = f"{full_marks} of {runs} runs passed, and every run must pass"
@@ -52,10 +54,15 @@ def harbor_experiment(client, dataset_id: str, job: pathlib.Path):
                  if (experiment.metadata or {}).get("harbor_job_name") == job.name), None)
 
 
+def job_stats(job: pathlib.Path) -> dict:
+    """The statistics of a Harbor job, from its result.json. A job here has one evaluation."""
+    return next(iter(json.loads((job / "result.json").read_text())["stats"]["evals"].values()))
+
+
 def harbor_check(repo: pathlib.Path, suite: str) -> dict:
     """One Harbor suite as a check. The suite passes if each trial gets the full reward."""
     job = run_suite(repo, suite)
-    stats = next(iter(json.loads((job / "result.json").read_text())["stats"]["evals"].values())) if job else None
+    stats = job_stats(job) if job else None
     trials = stats["n_trials"] if stats else 0
     graded = trials - stats["n_errors"] if stats else 0
     reward = stats["metrics"][0]["reward"] if stats and stats["metrics"] else None

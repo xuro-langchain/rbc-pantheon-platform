@@ -8,10 +8,13 @@
     "tier": 3,
     "hard_fail": [],
     "soft_fail": [],
+    "review": [],
+    "review_each_run": [],
+    "harbor": [],
+    "apps": [],
     "staging_project_id": "01a205b8-0c2a-77da-8a4e-872be7bd1b01",
     "production_project_id": "01a205b8-0c2e-7e05-aed1-edcde38695f3",
     "dataset_id": "b77c7caf-b174-443d-b807-f051674d0074",
-    "review": [],
     "review_queue_id": null
   },
   "credit-memo": {
@@ -34,7 +37,12 @@
     "review": [
       "no_personal_data"
     ],
+    "apps": [
+      "memo-review"
+    ],
     "soft_fail": [],
+    "review_each_run": [],
+    "harbor": [],
     "staging_project_id": "01a205b8-14e5-786f-8dcb-2ccb5e0cd837",
     "production_project_id": "01a205b8-14e9-70d0-baf1-ba788460e8de",
     "dataset_id": "b2668a99-73e6-4541-8e34-e6670fc8b4c3",
@@ -57,6 +65,10 @@
       "nothing_broken",
       "own_tests_pass"
     ],
+    "review_each_run": [
+      "patch_is_right",
+      "patch_is_in_scope"
+    ],
     "paths": [
       "src/creditlib_maintainer/*",
       "src/credit_memo/sandbox/*",
@@ -67,10 +79,11 @@
       "uv.lock"
     ],
     "soft_fail": [],
+    "review": [],
+    "apps": [],
     "staging_project_id": "01a205fb-0da6-72d3-a403-459cff261832",
     "production_project_id": "01a205fb-0da7-7d67-8b2b-aa50e0cdb607",
     "dataset_id": "a86c3b6d-856f-450e-a70c-ccc1a967e554",
-    "review": [],
-    "review_queue_id": null
+    "review_queue_id": "61639a49-ed3b-486b-bc3a-d11409467832"
   }
 }

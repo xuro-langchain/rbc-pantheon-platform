@@ -1,6 +1,6 @@
 # Certification policy. Owned by the platform team. An agent repo may add checks
 # of its own (soft_fail in agent.yaml); it can never drop or loosen these.
-version: 2026.10.1
+version: 2026.10.2
 
 # Hard fails: deterministic rule violations. One failing run blocks, at every tier.
 # These are the standard set, for every agent; an agent's registration adds its own.
@@ -23,8 +23,12 @@ drift: {window_days: 7, tolerance: 0.05}
 # A change confined to these paths cannot change what an agent does, so the gate
 # carries its certification forward instead of spending a full run. Everything
 # else in an agent repo counts: code, prompts, tools, data, dependencies, evals.
+# A `*` also matches `/`, so the documents at the root are listed by name. A Markdown
+# file under data/ or src/ can be a policy or a guide that the agent reads, so it counts.
 cannot_affect_behaviour:
-  - "*.md"
+  - "README.md"
+  - "CONTRIBUTING.md"
+  - "DESIGN.md"
   - "docs/*"
   - "tests/*"
   - ".github/*"

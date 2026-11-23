@@ -4,6 +4,11 @@ outputs:
   evidence:
     description: How the gate got its evidence. One of "full run", "carried forward" or "re-gated".
     value: ${{ steps.result.outputs.evidence }}
+  newly_certified:
+    description: >-
+      "true" if this run is the first to certify the experiment. A caller deploys on "true". A change that was
+      gated on its pull request is "carried forward" on main, and it is newly certified there.
+    value: ${{ steps.result.outputs.newly_certified }}
   agent:
     description: The agent that the gate certified.
     value: ${{ steps.result.outputs.agent }}
@@ -24,6 +29,8 @@ runs:
       shell: bash
       env:
         PANTHEON_REF: ${{ github.action_ref }}
+        # On a pull request, github.sha is a temporary merge commit. The gate names the commit of the branch.
+        GATE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
       # The gate ships with this action, so the caller needs no access to the platform repo itself.
       run: |
         uv run --with "pyyaml>=6" python "$GITHUB_ACTION_PATH/../../../gate/certify.py" --agent-repo . \
@@ -39,4 +46,5 @@ runs:
           echo "Gate evidence: $evidence"
           echo "evidence=$evidence" >> "$GITHUB_OUTPUT"
           echo "agent=$(python3 -c 'import json; print(json.load(open("evidence.json"))["agent"])')" >> "$GITHUB_OUTPUT"
+          echo "newly_certified=$(python3 -c 'import json; print(json.dumps(json.load(open("evidence.json"))["newly_certified"]))')" >> "$GITHUB_OUTPUT"
         fi

@@ -13,9 +13,13 @@ from __future__ import annotations
 import random
 import time
 
+from langsmith import APIConnectionError, InternalServerError, RateLimitError
 from langsmith.utils import LangSmithAPIError, LangSmithConnectionError, LangSmithRateLimitError
 
-BUSY = (LangSmithRateLimitError, LangSmithConnectionError, LangSmithAPIError)   # Not the errors for a wrong request.
+# Not the errors for a wrong request. The SDK has two sets of errors: the first is for the
+# older calls, and the second is for `client.runs`, `client.agents` and `client.annotation_queues`.
+BUSY = (LangSmithRateLimitError, LangSmithConnectionError, LangSmithAPIError,
+        RateLimitError, APIConnectionError, InternalServerError)
 ATTEMPTS = 8          # About four minutes in total, at most.
 FIRST_LIMIT = 2.0
 LONGEST_WAIT = 60.0

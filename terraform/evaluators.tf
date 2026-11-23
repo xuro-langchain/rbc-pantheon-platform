@@ -16,7 +16,7 @@ locals {
   bindings = merge([
     for agent, entry in local.agents : {
       # A check that has no evaluator here gets its score from somewhere else, such as a Harbor verifier.
-      for pair in setproduct(concat(local.standard, [for key in entry.hard_fail : key if contains(keys(local.sources), key)]), keys(local.targets)) :
+      for pair in setproduct(concat(local.standard, [for key in concat(entry.hard_fail, entry.soft_fail) : key if contains(keys(local.sources), key)]), keys(local.targets)) :
       "${agent}/${pair[0]}/${pair[1]}" => { agent = agent, evaluator = pair[0], target = pair[1], entry = entry }
     }
   ]...)
@@ -37,14 +37,4 @@ resource "langsmith_run_rule" "binding" {
   filter        = "eq(is_root, true)"
   dataset_id    = each.value.target == "dataset" ? each.value.entry.dataset_id : null
   session_id    = each.value.target == "dataset" ? null : each.value.entry[local.targets[each.value.target]]
-}
-
-# The same resources under their earlier names: move them, don't recreate them.
-moved {
-  from = langsmith_evaluator.standard
-  to   = langsmith_evaluator.this
-}
-moved {
-  from = langsmith_run_rule.standard
-  to   = langsmith_run_rule.binding
 }

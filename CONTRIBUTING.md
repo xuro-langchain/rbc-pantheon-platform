@@ -35,7 +35,7 @@ A default code evaluator can use the standard library plus `numpy`, `pandas`, `j
 2. Align it. Label about 20 runs, compare the judge with your labels, and fix the prompt where they disagree.
 3. Open a pull request that adds `evaluators/proposed/<your-name>/<key>.md` with the evaluator's ID, its alignment score and the prompt.
 
-The platform team binds an approved judge by its ID in `terraform/judges.tf`.
+The platform team binds an approved judge by its ID with Terraform. It adds a file for this, `terraform/judges.tf`, with the first approved judge.
 
 > **Note:** Feedback comments are visible to anyone who can read feedback, including people who can't read the trace. A judge that runs on Production must not quote the memo in its comment.
 

@@ -16,7 +16,7 @@ locals {
 # An agent whose work no evaluator can grade in production lists checks under `review_each_run`.
 # Each of its production runs goes to the queue, and a person makes those checks.
 resource "langsmith_run_rule" "review_each_run" {
-  for_each      = { for agent, entry in local.agents : agent => entry if length(try(entry.review_each_run, [])) > 0 }
+  for_each      = { for agent, entry in local.agents : agent => entry if length(entry.review_each_run) > 0 }
   display_name  = "pantheon: review each run (${each.key})"
   session_id    = each.value.production_project_id
   sampling_rate = 1

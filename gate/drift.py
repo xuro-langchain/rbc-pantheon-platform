@@ -11,20 +11,18 @@ from __future__ import annotations
 
 import argparse
 import json
-import pathlib
 import subprocess
 
 import yaml
 from langsmith import Client
 
 from experiments import certified_baseline, root_scores
-
-PLATFORM = pathlib.Path(__file__).resolve().parents[1]
+from fingerprint import PLATFORM
 
 
 def production_scores(client: Client, project_id: str, days: int) -> dict[str, float]:
     scores: dict[str, list[float]] = {}
-    for run_scores in root_scores(client, project_id, days).values():
+    for run_scores in root_scores(client, project_id, days=days).values():
         for key, score in run_scores.items():
             scores.setdefault(key, []).append(score)
     return {k: round(sum(v) / len(v), 3) for k, v in scores.items()}

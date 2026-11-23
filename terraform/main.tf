@@ -13,5 +13,4 @@ provider "langsmith" {}
 
 locals {
   agents = jsondecode(file("${path.module}/../registry.lock.json"))
-  policy = yamldecode(file("${path.module}/../policy/policy.yaml"))
 }

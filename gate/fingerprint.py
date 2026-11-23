@@ -26,9 +26,11 @@ def agent_inputs(repo: pathlib.Path, policy: dict, registered: dict) -> list[str
     Two agents can share a repository. The registration of each one says which
     paths are its own: `paths` (only these count) or `ignores` (these do not count).
     """
-    tracked = subprocess.run(["git", "ls-files"], cwd=repo, capture_output=True, text=True).stdout.split()
+    # If git fails, stop. An empty list of files makes a fingerprint that no change can move.
+    listed = subprocess.run(["git", "ls-files", "-z"], cwd=repo, capture_output=True, text=True, check=True).stdout
+    tracked = [path for path in listed.split("\0") if path]   # NUL separates the paths, so a path can contain a space.
     inert = policy["cannot_affect_behaviour"]
-    suites = registered.get("harbor", [])
+    suites = registered["harbor"]
     own, not_own = registered.get("paths"), registered.get("ignores", [])
 
     def matches(path: str, patterns: list[str]) -> bool:
@@ -56,6 +58,7 @@ def fingerprint(repo: pathlib.Path, policy: dict, registered: dict) -> str:
         for path in paths:
             digest.update(path.encode() + (root / path).read_bytes())
     digest.update(json.dumps(registered, sort_keys=True).encode())   # Only this agent's registration.
-    for variable in ("MODEL", "MODEL_ID"):   # A different model changes behaviour, wherever it is set.
+    # A different model or reasoning effort changes behaviour, wherever it is set.
+    for variable in ("MODEL", "MODEL_ID", "MODEL_REASONING_EFFORT"):
         digest.update(os.environ.get(variable, "").encode())
     return digest.hexdigest()[:16]

@@ -14,6 +14,7 @@ import sys
 
 from langsmith import Client
 
+# The gate's modules are not a package, so their folder goes on the path before the import.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "gate"))
 from experiments import query_runs  # noqa: E402
 
