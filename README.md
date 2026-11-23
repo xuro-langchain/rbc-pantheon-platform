@@ -110,7 +110,8 @@ Each hard fail that an evaluator scores in an agent's Production environment has
 - An alert fires when the mean score over the window falls below 1.0 minus the policy's drift tolerance. The gate certifies a hard fail only at 1.0, so this is the certified score minus the tolerance. With the policy's values, an alert fires when the mean over 15 minutes is below 0.95.
 - The window is `alerts.window_minutes` in the policy. LangSmith allows 1 to 60 minutes.
 - A check that only a Harbor verifier scores has no score in Production, so it has no alert.
-- LangSmith doesn't accept an alert without a notification. Put the webhook URL in an environment variable, and give Terraform the name of that variable. A Slack incoming webhook works. If you give no name, Terraform makes no alerts.
+- Each alert that fires writes one run to the `pantheon-alerts` project in the same workspace. The run's name says which check fell, for which agent. So the alerts are in one list in LangSmith, and the agent registry app links to it. LangSmith doesn't accept an alert without a notification, and this run is the notification.
+- To send each alert to a second place, for example a Slack channel, put the webhook URL in an environment variable and give Terraform the name of that variable:
 
   ```bash
   export LANGSMITH_ALERTS_WEBHOOK_URL=<the webhook URL>
@@ -160,7 +161,6 @@ The automation for the checks under `review` queues only traces from the sample,
    terraform init && terraform apply
    ```
 
-   To make the alerts too, set the two variables in [Alerts](#alerts) first.
 
    This uses the LangSmith LLM Gateway for the LLM judges. For a different provider, refer to [The judge model](#the-judge-model).
 

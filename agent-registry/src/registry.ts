@@ -215,3 +215,11 @@ export function drifted(entry: Entry): string[] {
     (key) => entry.production.scores[key] && certified[key] - entry.production.scores[key].avg > DRIFT_TOLERANCE
   );
 }
+
+// Each alert that fires writes a run to this project (terraform/alerts.tf). The page links to it.
+export const ALERTS_PROJECT = 'pantheon-alerts';
+
+export async function alertsProjectId(): Promise<string | null> {
+  const [project] = await get<{ id: string }[]>('/api/v1/sessions', { name: ALERTS_PROJECT }).catch(() => []);
+  return project?.id ?? null;
+}
