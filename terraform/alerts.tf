@@ -1,9 +1,9 @@
 # Alerts on production scores. Each hard fail that an evaluator scores in an agent's Production
-# environment has one alert. The drift check looks at 7 days each night. An alert looks at minutes.
+# environment has one LangSmith alert. The drift check looks at 7 days each night. An alert looks at minutes.
 #
-# An alert must notify someone. Each alert sends an email to the people who act on it, through the
-# HTTP API of an email provider (the default is SendGrid). A webhook, for example a Slack incoming
-# webhook, is a second place. With neither one set, Terraform makes no alerts.
+# LangSmith keeps no record of an alert that fired: it only calls the alert's webhook. So each alert
+# calls LangSmith's own API and adds a row to the alert log, the dataset `pantheon-alerts`.
+# The agent registry app shows the rows. A second webhook, for example a Slack channel, is optional.
 
 locals {
   policy = yamldecode(file("${path.module}/../policy/policy.yaml"))
@@ -20,14 +20,16 @@ locals {
   ]...)
 }
 
-locals {
-  # Whether there is a key is not a secret. The key itself is.
-  alert_email   = var.alert_email_to != "" && nonsensitive(var.alert_email_api_key != "")
-  alert_webhook = var.alert_webhook_url_env != ""
+# The key that the alerts send with each row. It is in the Terraform state and in each alert's settings,
+# so its role lets it add rows to datasets and nothing else.
+resource "langsmith_service_key" "alerts" {
+  description = "LangSmith alerts write to the alert log (pantheon-platform)"
+  workspaces  = [var.workspace_id]
+  role_id     = langsmith_workspace_role.alert_writer.id
 }
 
 resource "langsmith_alert_rule" "hard_fail" {
-  for_each       = { for name, alert in local.alerts : name => alert if local.alert_email || local.alert_webhook }
+  for_each       = local.alerts
   session_id     = each.value.entry.production_project_id
   name           = "pantheon: ${each.value.key} (${each.value.agent}, production)"
   description    = "The mean of ${each.value.key} over ${local.policy.alerts.window_minutes} minutes is below ${local.alert_below}. The certified score is 1."
@@ -40,26 +42,27 @@ resource "langsmith_alert_rule" "hard_fail" {
   filter         = "eq(feedback_key, \"${each.value.key}\")"
 
   actions = concat(
-    !local.alert_email ? [] : [{
+    [{
       target  = "webhook"
       url_env = null
       config_json = jsonencode({
-        url          = var.alert_email_api_url
+        url          = "${var.langsmith_api_url}/api/v1/examples"
         project_name = "${each.value.agent}-production"
-        # The key of the email provider is in the Terraform state. Keep the state where the CI key is kept.
-        headers = jsonencode({ "Content-Type" = "application/json", "Authorization" = "Bearer ${var.alert_email_api_key}" })
+        headers      = jsonencode({ "Content-Type" = "application/json", "x-api-key" = langsmith_service_key.alerts.key })
+        # LangSmith adds the alert's own fields to this body. The examples API keeps only the fields below.
         body = jsonencode({
-          personalizations = [{ to = [for address in split(",", var.alert_email_to) : { email = trimspace(address) }] }]
-          from             = { email = var.alert_email_from }
-          subject          = "${each.value.entry.title}: ${each.value.key} is below ${local.alert_below} in Production"
-          content = [{
-            type  = "text/plain"
-            value = "The mean of ${each.value.key} over the last ${local.policy.alerts.window_minutes} minutes is below ${local.alert_below} in the Production environment of ${each.value.entry.title}. The certified score is 1. Open the agent registry in LangSmith to see the scores, and the agent's review queue to see the runs."
-          }]
+          dataset_id = each.value.entry.alerts_dataset_id
+          inputs = {
+            agent          = each.value.agent
+            check          = each.value.key
+            below          = local.alert_below
+            window_minutes = local.policy.alerts.window_minutes
+          }
+          outputs = {}
         })
       })
     }],
-    !local.alert_webhook ? [] : [{
+    var.alert_webhook_url_env == "" ? [] : [{
       target = "webhook"
       # The provider reads the URL from this variable and keeps it out of the Terraform state.
       url_env = var.alert_webhook_url_env

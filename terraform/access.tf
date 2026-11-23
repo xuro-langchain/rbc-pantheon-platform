@@ -31,6 +31,13 @@ locals {
   approver = sort(distinct(concat(data.langsmith_workspace_role.viewer.permissions, local.approve)))
 }
 
+# An alert writes one row to the alert log, which is a dataset. Its key can do that and nothing else.
+resource "langsmith_workspace_role" "alert_writer" {
+  display_name = "Pantheon · Alert Writer"
+  description  = "For the key that LangSmith alerts use. Adds rows to datasets. Reads no traces."
+  permissions  = ["datasets:read", "datasets:update"]
+}
+
 resource "langsmith_workspace_role" "agent_owner" {
   display_name = "Pantheon · Agent Owner"
   description  = "Builds and operates an agent. Reads its traces in full. Cannot approve a release."

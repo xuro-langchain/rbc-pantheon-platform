@@ -105,31 +105,26 @@ Only the latest certified build can be deployed. If a newer build is certified b
 
 ## Alerts
 
-The agent registry app shows an alert for each check that falls below its certified score in Production. The app compares the last 7 days of production scores with the certified build, as the nightly drift check does. This needs no setup: the app reads the scores when a person opens it, and nothing is sent.
+Each hard fail that an evaluator scores in an agent's Production environment has a LangSmith [alert](https://docs.langchain.com/langsmith/alerts). [`terraform/alerts.tf`](terraform/alerts.tf) makes them from the policy and the registrations, with no extra setup.
 
-To notify people also, use LangSmith alerts. They are optional.
-
-With a channel set, each hard fail that an evaluator scores in an agent's Production environment has a LangSmith [alert](https://docs.langchain.com/langsmith/alerts). [`terraform/alerts.tf`](terraform/alerts.tf) makes the alerts from the registry and the policy.
-
-- An alert fires when the mean score over the window falls below 1.0 minus the policy's drift tolerance. The gate certifies a hard fail only at 1.0, so this is the certified score minus the tolerance. With the policy's values, an alert fires when the mean over 15 minutes is below 0.95.
+- An alert fires when the mean score over the window falls below 1.0 minus the policy's drift tolerance. The gate certifies a hard fail only at 1.0, so this is the certified score minus the tolerance.
 - The window is `alerts.window_minutes` in the policy. LangSmith allows 1 to 60 minutes.
 - A check that only a Harbor verifier scores has no score in Production, so it has no alert.
-- An alert must notify someone. Each alert sends an email through the HTTP API of an email provider. The default is SendGrid, and the sender address must be verified there. Send the email to the people who act on a production score, for example the compliance reviewers. `instructor/setup.sh` reads these from `credit-memo-agent/.env`:
 
-  ```bash
-  ALERT_EMAIL_TO=<one address, or several with commas between them>
-  ALERT_EMAIL_FROM=<a sender address that the email provider has verified>
-  ALERT_EMAIL_API_KEY=<the email provider's API key>
-  ```
+**Where an alert goes.** LangSmith keeps no record of an alert that fired. It calls the alert's webhook, and that is all. So each alert calls LangSmith's own API and adds a row to the alert log, the dataset `pantheon-alerts`. The row names the agent and the check, and its creation time is when the alert fired. The agent registry app shows the latest rows under **Alerts that LangSmith fired**.
 
-- To send each alert to a second place, for example a Slack channel, put the webhook URL in an environment variable and give Terraform the name of that variable:
+**The key.** The webhook sends a LangSmith key. Terraform makes a key for this purpose only, with the role Pantheon · Alert Writer, which can add rows to datasets and can read no trace. The key is in the Terraform state and in each alert's settings.
 
-  ```bash
-  export LANGSMITH_ALERTS_WEBHOOK_URL=<the webhook URL>
-  export TF_VAR_alert_webhook_url_env=LANGSMITH_ALERTS_WEBHOOK_URL
-  ```
+**To see one fire.** Open the agent's Production project in LangSmith, select **Alerts**, open an alert, and send a test notification. Then load the agent registry app again.
 
-- With no email settings and no webhook, Terraform makes no alerts. LangSmith doesn't accept an alert that notifies nobody.
+**A second place.** To send each alert to a channel also, for example Slack, put the webhook URL in an environment variable and give Terraform the name of that variable:
+
+```bash
+export LANGSMITH_ALERTS_WEBHOOK_URL=<the webhook URL>
+export TF_VAR_alert_webhook_url_env=LANGSMITH_ALERTS_WEBHOOK_URL
+```
+
+The agent registry app also works out its own alert: a check whose score over the last 7 days of Production is below its certified score by more than the tolerance. That one needs no alert rule.
 
 The nightly drift check and the alerts look at the same scores. The drift check compares 7 days with the certified baseline and opens an issue. An alert looks at minutes and notifies people. The agent registry app shows the alert next to each check that has one. LangSmith's API doesn't say if an alert is firing, so the app doesn't show that.
 

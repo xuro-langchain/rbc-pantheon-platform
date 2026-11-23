@@ -14,7 +14,8 @@ For each file, the script does these steps:
 4. It makes a review queue, if the agent lists checks under `review` or `review_each_run`, and attaches it to the agent.
    Terraform adds the automations that send failed production runs to the queue.
    It also attaches each Custom App that the agent lists under `apps`.
-5. It writes registry.lock.json, which Terraform and the gate read.
+5. It makes the alert log, a dataset that all agents share, if it does not exist.
+6. It writes registry.lock.json, which Terraform and the gate read.
 
 You can run the script again safely. It does not make a resource twice.
 """
@@ -28,6 +29,7 @@ from langsmith import Client, NotFoundError
 
 HERE = pathlib.Path(__file__).resolve().parent
 LIST_KEYS = ("hard_fail", "soft_fail", "review", "review_each_run", "harbor", "apps")
+ALERT_LOG = "pantheon-alerts"   # A dataset. Each alert that LangSmith fires adds one row (terraform/alerts.tf).
 
 
 def normalised(agent: dict) -> dict:
@@ -133,6 +135,7 @@ class Registrar:
             "production_project_id": projects["PRODUCTION"],
             "dataset_id": dataset_id,
             "review_queue_id": queue_id,
+            "alerts_dataset_id": self.dataset(ALERT_LOG),
         }
 
 

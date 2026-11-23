@@ -15,7 +15,8 @@
     "staging_project_id": "01a205b8-0c2a-77da-8a4e-872be7bd1b01",
     "production_project_id": "01a205b8-0c2e-7e05-aed1-edcde38695f3",
     "dataset_id": "b77c7caf-b174-443d-b807-f051674d0074",
-    "review_queue_id": null
+    "review_queue_id": null,
+    "alerts_dataset_id": "8cace622-8280-48b0-9883-a79f0b92cb31"
   },
   "credit-memo": {
     "name": "credit-memo",
@@ -46,7 +47,8 @@
     "staging_project_id": "01a205b8-14e5-786f-8dcb-2ccb5e0cd837",
     "production_project_id": "01a205b8-14e9-70d0-baf1-ba788460e8de",
     "dataset_id": "b2668a99-73e6-4541-8e34-e6670fc8b4c3",
-    "review_queue_id": "a865ff83-702a-4cfe-8a6c-22298acfc786"
+    "review_queue_id": "a865ff83-702a-4cfe-8a6c-22298acfc786",
+    "alerts_dataset_id": "8cace622-8280-48b0-9883-a79f0b92cb31"
   },
   "creditlib-maintainer": {
     "name": "creditlib-maintainer",
@@ -84,6 +86,7 @@
     "staging_project_id": "01a205fb-0da6-72d3-a403-459cff261832",
     "production_project_id": "01a205fb-0da7-7d67-8b2b-aa50e0cdb607",
     "dataset_id": "a86c3b6d-856f-450e-a70c-ccc1a967e554",
-    "review_queue_id": "61639a49-ed3b-486b-bc3a-d11409467832"
+    "review_queue_id": "61639a49-ed3b-486b-bc3a-d11409467832",
+    "alerts_dataset_id": "8cace622-8280-48b0-9883-a79f0b92cb31"
   }
 }
