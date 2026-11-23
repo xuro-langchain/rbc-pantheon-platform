@@ -4,6 +4,8 @@
 // (register.py sets it). The gate writes its decisions on the experiments of the
 // agent's certification dataset (gate/certify.py), and the registry reads them there.
 // The production scores come from the Production environment's feedback statistics, over all its runs.
+// The release of a certified build to Production is also a mark on its experiment (gate/release.py).
+// A viewer approves a build here, and LangSmith decides if that viewer may.
 
 export type Agent = {
   id: string;
@@ -14,22 +16,35 @@ export type Agent = {
   productionProjectId: string;
 };
 
+// Where a certified build is on its way to Production. gate/release.py describes the states.
+export type Release = {
+  state: 'awaiting approval' | 'approved' | 'deployed';
+  approvedBy?: string;
+  approvedAt?: string;
+  deployedAt?: string;
+};
+
 export type Certification = {
   experimentId: string;
   at: string;
   policy: string;
   commit: string;
   scores: Record<string, number>;
+  release: Release | null; // Null for a build that was certified before the gate recorded releases.
 };
 
 // The gate's latest decision. It can be newer than the certification: a blocked attempt, for example.
 export type Attempt = { experimentId: string; at: string; commit: string; passed: boolean; blockedBy: string[] };
 
-export type Production = { scores: Record<string, { avg: number; n: number }> };
+// An alert on a feedback score of the Production environment. LangSmith's API gives the rule, not whether it fires.
+export type Alert = { operator: 'lt' | 'lte' | 'gt' | 'gte'; threshold: number; windowMinutes: number };
+
+export type Production = { scores: Record<string, { avg: number; n: number }>; alerts: Record<string, Alert> };
 
 export type Entry = {
   agent: Agent;
-  certification: Certification | null;
+  certification: Certification | null; // The latest certified build.
+  deployed: Certification | null; // The latest build that went to Production through the release workflow.
   latest: Attempt | null;
   production: Production;
 };
@@ -42,6 +57,7 @@ type LangSmithAgent = {
 type ResourceTag = { key: string; values: { value: string }[] };
 type Experiment = { id: string; start_time: string; extra?: { metadata?: Record<string, string> } };
 type Project = { feedback_stats?: Record<string, { avg: number | null; n: number }> };
+type AlertRule = { attribute: string; filter?: string; operator: Alert['operator']; threshold?: number; window_minutes: number };
 
 const get = <T,>(path: string, params: Record<string, string> = {}) =>
   window.langsmith.call(`GET ${path}`, { params }) as Promise<T>;
@@ -84,26 +100,37 @@ async function registered(agent: LangSmithAgent): Promise<Agent | null> {
   };
 }
 
-async function gateDecisions(agent: Agent): Promise<Pick<Entry, 'certification' | 'latest'>> {
+const marks = (experiment: Experiment) => experiment.extra?.metadata ?? {};
+
+function certification(experiment: Experiment): Certification {
+  const { release, release_commit, git_sha, policy_version, scores, approved_by, approved_at, deployed_at } =
+    marks(experiment);
+  return {
+    experimentId: experiment.id,
+    at: experiment.start_time,
+    policy: policy_version,
+    // The experiment can be from a pull request. The build that is released is the commit on main.
+    commit: (release_commit ?? git_sha).slice(0, 7),
+    scores: JSON.parse(scores),
+    release: release
+      ? { state: release as Release['state'], approvedBy: approved_by, approvedAt: approved_at, deployedAt: deployed_at }
+      : null,
+  };
+}
+
+async function gateDecisions(agent: Agent): Promise<Pick<Entry, 'certification' | 'deployed' | 'latest'>> {
   const experiments = await get<Experiment[]>('/api/v1/sessions', {
     reference_dataset: agent.datasetId,
     sort_by: 'start_time',
     sort_by_desc: 'true',
     limit: '50',
   });
-  const marks = (e: Experiment) => e.extra?.metadata ?? {};
   const certified = experiments.find((e) => marks(e).certified === 'true');
+  const deployed = experiments.find((e) => marks(e).release === 'deployed');
   const gated = experiments.find((e) => marks(e).gate);
   return {
-    certification: certified
-      ? {
-          experimentId: certified.id,
-          at: certified.start_time,
-          policy: marks(certified).policy_version,
-          commit: marks(certified).git_sha,
-          scores: JSON.parse(marks(certified).scores),
-        }
-      : null,
+    certification: certified ? certification(certified) : null,
+    deployed: deployed ? certification(deployed) : null,
     latest: gated
       ? {
           experimentId: gated.id,
@@ -116,13 +143,54 @@ async function gateDecisions(agent: Agent): Promise<Pick<Entry, 'certification' 
   };
 }
 
+// The alerts on a project that watch a feedback score, by feedback key. An alert names its key in its filter.
+// The list call is not in LangSmith's API reference, and an item can hold the rule under `rule`.
+// A viewer who cannot read runs cannot list alerts. That viewer sees no alerts.
+async function alerts(projectId: string): Promise<Record<string, Alert>> {
+  type Listed = { session_alert_rules: (AlertRule | { rule: AlertRule })[] | null };
+  const listed = await get<Listed>(`/api/v1/platform/alerts/${projectId}`).catch(() => null);
+  const watched: Record<string, Alert> = {};
+  for (const item of listed?.session_alert_rules ?? []) {
+    const rule = 'rule' in item ? item.rule : item;
+    const key = rule.filter?.match(/eq\(feedback_key, "([^"]+)"\)/)?.[1];
+    if (rule.attribute === 'feedback_score' && key && rule.threshold !== undefined) {
+      watched[key] = { operator: rule.operator, threshold: rule.threshold, windowMinutes: rule.window_minutes };
+    }
+  }
+  return watched;
+}
+
 async function production(agent: Agent): Promise<Production> {
   const project = await get<Project>(`/api/v1/sessions/${agent.productionProjectId}`, { include_stats: 'true' });
   const scores: Production['scores'] = {};
   for (const [key, stat] of Object.entries(project.feedback_stats ?? {})) {
     if (stat.avg !== null) scores[key] = { avg: stat.avg, n: stat.n };
   }
-  return { scores };
+  return { scores, alerts: await alerts(agent.productionProjectId) };
+}
+
+// Who is signed in, for the approval record. LangSmith's audit log is the authority on who approved.
+// An API key has no user, so under `langsmith apps dev` the record names no person.
+async function viewer(): Promise<string> {
+  const userId = await get<string>('/api/v1/me/ls_user_id').catch(() => null);
+  if (!userId) return 'a signed-in user (refer to the audit log)';
+  const members = await get<{ email: string }[]>('/api/v1/workspaces/current/members/active', {
+    ls_user_ids: userId,
+  }).catch(() => []);
+  return members[0]?.email ?? userId;
+}
+
+// Approve a certified build for Production. The update needs permission on the experiment,
+// so LangSmith decides who can approve. An update writes the whole metadata, so read it again first.
+export async function approve(experimentId: string): Promise<void> {
+  const metadata = marks(await get<Experiment>(`/api/v1/sessions/${experimentId}`));
+  if (metadata.release !== 'awaiting approval') {
+    throw new Error('This build is not awaiting approval now. Load the page again.');
+  }
+  const approval = { release: 'approved', approved_by: await viewer(), approved_at: new Date().toISOString() };
+  await window.langsmith.call(`PATCH /api/v1/sessions/${experimentId}`, {
+    body: { extra: { metadata: { ...metadata, ...approval } } },
+  });
 }
 
 export async function loadRegistry(): Promise<Entry[]> {

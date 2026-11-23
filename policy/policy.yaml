@@ -11,14 +11,21 @@ hard_fail:
 # certified baseline.
 soft_fail: []
 
+# Approval: a certified build of this tier goes to Production only after a person
+# approves it in the registry app. Staging needs no approval at any tier.
 tiers:
-  1: {floor: 0.95, max_regression: 0.02, repetitions: 3}   # decisions about customers
-  2: {floor: 0.90, max_regression: 0.05, repetitions: 2}
-  3: {floor: 0.80, max_regression: 0.10, repetitions: 1}
+  1: {floor: 0.95, max_regression: 0.02, repetitions: 3, approval: true}    # decisions about customers
+  2: {floor: 0.90, max_regression: 0.05, repetitions: 2, approval: false}
+  3: {floor: 0.80, max_regression: 0.10, repetitions: 1, approval: false}
 
 # Drift: a production score falling this far below the certified baseline opens
 # a recertification issue. It never blocks traffic.
 drift: {window_days: 7, tolerance: 0.05}
+
+# Alerts: each hard fail that an evaluator scores in Production has a LangSmith alert.
+# A hard fail is certified at 1.0, so the alert fires when the mean over the window
+# falls below 1.0 minus the drift tolerance. LangSmith allows a window of 1 to 60 minutes.
+alerts: {window_minutes: 15}
 
 # A change confined to these paths cannot change what an agent does, so the gate
 # carries its certification forward instead of spending a full run. Everything

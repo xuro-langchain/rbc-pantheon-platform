@@ -9,6 +9,12 @@ on:
         description: The agent's file in the calling repository. Set it for a second agent in the same repository.
         type: string
         default: agent.yaml
+      only-if-changed:
+        description: >-
+          Run the gate only if the change can affect this agent. Set it for a second agent in the same
+          repository. Without it, the gate always runs, and reports the certification that it carries forward.
+        type: boolean
+        default: false
     outputs:
       evidence:
         description: How the gate got its evidence. One of "full run", "carried forward" or "re-gated".
@@ -19,7 +25,8 @@ on:
         value: ${{ jobs.certify.outputs.newly_certified }}
     secrets:
       LANGSMITH_API_KEY: {required: true}
-      OPENAI_API_KEY: {required: true}
+      OPENAI_API_KEY: {required: false}
+      ANTHROPIC_API_KEY: {required: false}
 
 jobs:
   certify:
@@ -33,19 +40,28 @@ jobs:
       LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
       LANGSMITH_WORKSPACE_ID: ${{ vars.LANGSMITH_WORKSPACE_ID }}
       LANGSMITH_TRACING: "true"
+      # The provider's key and the model settings. `instructor/setup.sh secrets` uploads them. An empty value means the default.
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      OPENAI_BASE_URL: https://gateway.smith.langchain.com/openai/v1
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL }}
+      ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL }}
+      MODEL: ${{ vars.MODEL }}
+      MODEL_ID: ${{ vars.MODEL_ID }}
+      MODEL_REASONING_EFFORT: ${{ vars.MODEL_REASONING_EFFORT }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
       - uses: actions/checkout@v4
+        with: {fetch-depth: 0}   # The gate compares with an earlier commit.
       - uses: xuro-langchain/rbc-pantheon-platform/.github/actions/certify@v1
         id: gate
         with:
           certify: ${{ github.ref == 'refs/heads/main' }}
           agent-file: ${{ inputs.agent-file }}
+          base: ${{ inputs.only-if-changed && (github.event.pull_request.base.sha || github.event.before) || '' }}
       - if: always()
         uses: actions/upload-artifact@v4
         with: {name: "evidence-${{ steps.gate.outputs.agent }}", path: evidence.json, if-no-files-found: ignore}
-      - if: always() && github.event_name == 'pull_request'
+      # The gate writes no evidence when it does not run.
+      - if: always() && github.event_name == 'pull_request' && hashFiles('evidence.md') != ''
         uses: marocchino/sticky-pull-request-comment@v2
         with: {header: "certification-${{ steps.gate.outputs.agent }}", path: evidence.md}

@@ -19,6 +19,11 @@ inputs:
   certify:
     description: Record a passing run as the new certified baseline (main only).
     default: "false"
+  base:
+    description: >-
+      A commit. If the change since this commit cannot affect the agent, the gate does not run.
+      Use it for a second agent in a repository, so that a change to one agent does not gate the other.
+    default: ""
 runs:
   using: composite
   steps:
@@ -35,7 +40,8 @@ runs:
       run: |
         uv run --with "pyyaml>=6" python "$GITHUB_ACTION_PATH/../../../gate/certify.py" --agent-repo . \
           --agent-file "${{ inputs.agent-file }}" \
-          ${{ inputs.certify == 'true' && '--certify' || '' }}
+          ${{ inputs.certify == 'true' && '--certify' || '' }} \
+          ${{ inputs.base != '' && format('--base {0}', inputs.base) || '' }}
     - id: result
       if: always()
       shell: bash

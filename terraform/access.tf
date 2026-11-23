@@ -1,4 +1,4 @@
-# Four personas. The deny policy matches only projects tagged Sensitive, so
+# Five personas. The deny policy matches only projects tagged Sensitive, so
 # nothing outside the registered agents' production projects is affected.
 
 data "langsmith_workspace_role" "editor" { name = "WORKSPACE_USER" }
@@ -22,12 +22,19 @@ locals {
   review   = ["annotation-queues:update", "feedback:create", "feedback:update"]
   no_bulk  = ["runs:read", "bulk-exports:read", "datasets:download"]
   reviewer = sort(setsubtract(concat(data.langsmith_workspace_role.viewer.permissions, local.review), local.no_bulk))
+
+  # An approval for Production is a mark on the certified experiment. An experiment is a project,
+  # so projects:update decides who can approve. The approver has it. The owner of an agent does not,
+  # so an owner cannot approve the release of their own agent.
+  approve  = ["projects:update"]
+  owner    = sort(setsubtract(data.langsmith_workspace_role.editor.permissions, local.approve))
+  approver = sort(distinct(concat(data.langsmith_workspace_role.viewer.permissions, local.approve)))
 }
 
 resource "langsmith_workspace_role" "agent_owner" {
   display_name = "Pantheon · Agent Owner"
-  description  = "Builds and operates an agent. Reads its traces in full."
-  permissions  = data.langsmith_workspace_role.editor.permissions
+  description  = "Builds and operates an agent. Reads its traces in full. Cannot approve a release."
+  permissions  = local.owner
 }
 
 resource "langsmith_workspace_role" "evaluator" {
@@ -48,6 +55,12 @@ resource "langsmith_workspace_role" "compliance_reviewer" {
   permissions  = local.reviewer
 }
 
+resource "langsmith_workspace_role" "release_approver" {
+  display_name = "Pantheon · Release Approver"
+  description  = "Approves a certified build for Production. Sees runs, scores and feedback; not the content of sensitive traces."
+  permissions  = local.approver
+}
+
 resource "langsmith_access_policy" "hide_sensitive_payloads" {
   name        = "Hide sensitive trace content"
   description = "Inputs and outputs of runs in Sensitive projects are hidden. Runs, metadata and feedback stay visible."
@@ -66,5 +79,10 @@ resource "langsmith_access_policy" "hide_sensitive_payloads" {
 
 resource "langsmith_access_policy_attachment" "evaluator" {
   role_id          = langsmith_workspace_role.evaluator.id
+  access_policy_id = langsmith_access_policy.hide_sensitive_payloads.id
+}
+
+resource "langsmith_access_policy_attachment" "release_approver" {
+  role_id          = langsmith_workspace_role.release_approver.id
   access_policy_id = langsmith_access_policy.hide_sensitive_payloads.id
 }

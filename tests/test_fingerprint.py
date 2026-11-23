@@ -5,7 +5,7 @@ import subprocess
 import pytest
 import yaml
 
-from fingerprint import PLATFORM, agent_inputs, fingerprint
+from fingerprint import PLATFORM, agent_inputs, fingerprint, fingerprint_at
 
 POLICY = yaml.safe_load((PLATFORM / "policy/policy.yaml").read_text())
 FILES = ["README.md", "docs/guide.md", "data/credit_policy.md", "src/x/AGENTS.md", "src/x/agent.py", "src/y/agent.py"]
@@ -64,3 +64,18 @@ def test_a_path_with_a_space_counts(repo):
 def test_a_folder_that_is_not_a_git_repository_stops_the_gate(tmp_path):
     with pytest.raises(subprocess.CalledProcessError):
         fingerprint(tmp_path, POLICY, {"harbor": []})
+
+
+def test_the_fingerprint_at_an_earlier_commit(repo):
+    """The gate skips an agent when a change cannot affect it. It compares with the fingerprint at the base commit."""
+    commit = ["git", "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "-m"]
+    subprocess.run([*commit, "first"], cwd=repo, check=True)
+    registered = {"harbor": [], "paths": ["src/x/*"]}
+    at_first = fingerprint(repo, POLICY, registered)
+
+    (repo / "src/y/agent.py").write_text("second\n")   # The other agent's file.
+    assert fingerprint_at(repo, "HEAD", POLICY, registered) == fingerprint(repo, POLICY, registered) == at_first
+
+    (repo / "src/x/agent.py").write_text("second\n")
+    assert fingerprint_at(repo, "HEAD", POLICY, registered) == at_first != fingerprint(repo, POLICY, registered)
+    assert fingerprint_at(repo, "no-such-commit", POLICY, registered) is None

@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Badge } from '@langchain/macaw-components/Badge';
+import { Banner } from '@langchain/macaw-components/Banner';
+import { Button } from '@langchain/macaw-components/Button';
 import { Card } from '@langchain/macaw-components/Card';
 import { EmptyState } from '@langchain/macaw-components/EmptyState';
 import { ErrorState } from '@langchain/macaw-components/ErrorState';
 import { SkeletonRows } from '@langchain/macaw-components/Skeleton';
 import { Text } from '@langchain/macaw-components/Text';
-import { drifted, loadRegistry, type Entry } from './registry';
+import { approve, drifted, loadRegistry, type Alert, type Certification, type Entry } from './registry';
 
 const TIER = {
   1: { label: 'Tier 1 · customer decisions', color: 'error' },
@@ -17,8 +19,9 @@ export function App({ metadata }: { data: unknown; metadata?: RenderMetadata }) 
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const load = () => loadRegistry().then(setEntries, (e) => setError(reason(e)));
   useEffect(() => {
-    loadRegistry().then(setEntries, (e) => setError(String(e?.message ?? e)));
+    load();
   }, []);
 
   if (error) return <ErrorState title="The registry could not be loaded" message={error} withoutOverlay />;
@@ -33,9 +36,10 @@ export function App({ metadata }: { data: unknown; metadata?: RenderMetadata }) 
         <Text variant="h2">Agent registry</Text>
         <Text variant="sm" color="tertiary">
           Each agent that the platform certifies: its risk tier, what the gate last decided, and how production
-          compares with the certified build. Scores are the share of runs that pass. Production scores cover
-          all production runs, not only recent ones. You see what your role allows, and a score never needs
-          trace content.
+          compares with the certified build. If an agent's tier needs approval, a certified build goes to
+          Production after a person approves it here. Scores are the share of runs that pass. Production scores
+          cover all production runs, not only recent ones. You see what your role allows, and a score never
+          needs trace content.
         </Text>
       </header>
 
@@ -52,7 +56,7 @@ export function App({ metadata }: { data: unknown; metadata?: RenderMetadata }) 
             <Summary label="Drifting in production" value={drifting} />
           </div>
           {entries.map((entry) => (
-            <AgentCard key={entry.agent.id} entry={entry} workspaceId={metadata?.workspaceId} />
+            <AgentCard key={entry.agent.id} entry={entry} workspaceId={metadata?.workspaceId} onApproved={load} />
           ))}
         </>
       )}
@@ -83,10 +87,29 @@ const CHECKS: Record<string, string> = {
 
 const percent = (score: number) => `${(score * 100).toFixed(score === 0 || score === 1 ? 0 : 1)}%`;
 const build = (commit?: string) => (commit ? `commit ${commit}` : 'a pull request');
-const day = (at: string) => new Date(at).toLocaleDateString(undefined, { dateStyle: 'medium' });
+const day = (at?: string) => (at ? new Date(at).toLocaleDateString(undefined, { dateStyle: 'medium' }) : 'an unknown date');
+const reason = (e: { message?: string } | null) => String(e?.message ?? e);
 
-function AgentCard({ entry, workspaceId }: { entry: Entry; workspaceId?: string }) {
-  const { agent, certification, latest, production } = entry;
+// Where the latest certified build is on its way to Production, in one sentence.
+function status(certification: Certification | null): string {
+  if (!certification) return 'No build of this agent on the main branch is certified.';
+  const { release, commit, policy, at } = certification;
+  const certified = `commit ${commit}, certified on ${day(at)} under policy ${policy}`;
+  switch (release?.state) {
+    case 'awaiting approval':
+      return `Certified, awaiting approval for Production: ${certified}.`;
+    case 'approved':
+      return `Approved for Production by ${release.approvedBy} on ${day(release.approvedAt)}, waiting for the agent's CI to deploy it: ${certified}.`;
+    case 'deployed':
+      return `In Production since ${day(release.deployedAt)}: ${certified}, approved by ${release.approvedBy}.`;
+    default:
+      return `Certified on ${day(at)} under policy ${policy}, at commit ${commit}.`;
+  }
+}
+
+function AgentCard(props: { entry: Entry; workspaceId?: string; onApproved: () => void }) {
+  const { entry, workspaceId, onApproved } = props;
+  const { agent, certification, deployed, latest, production } = entry;
   const drift = drifted(entry);
   const tier = TIER[agent.tier as keyof typeof TIER];
   const gated = Object.keys(certification?.scores ?? {});
@@ -96,6 +119,9 @@ function AgentCard({ entry, workspaceId }: { entry: Entry; workspaceId?: string 
     .sort();
   const blocked = latest && !latest.passed ? latest : null;
   const base = workspaceId ? `/o/${workspaceId}` : null;
+  const evidence =
+    base && certification && `${base}/datasets/${agent.datasetId}/compare?selectedSessions=${certification.experimentId}`;
+  const awaiting = certification?.release?.state === 'awaiting approval';
 
   return (
     <Card intent="plain" className="flex flex-col gap-space-4 border border-default">
@@ -107,6 +133,11 @@ function AgentCard({ entry, workspaceId }: { entry: Entry; workspaceId?: string 
         <Badge color={certification ? 'success' : 'plain'} size="sm">
           {certification ? 'Certified' : 'Not certified'}
         </Badge>
+        {awaiting && (
+          <Badge color="warning" size="sm">
+            Awaiting approval
+          </Badge>
+        )}
         {blocked && (
           <Badge color="error" size="sm">
             Latest change blocked
@@ -121,10 +152,13 @@ function AgentCard({ entry, workspaceId }: { entry: Entry; workspaceId?: string 
 
       <div className="flex flex-col gap-space-1">
         <Text variant="sm" color="secondary">
-          {certification
-            ? `Certified on ${day(certification.at)} under policy ${certification.policy}, at commit ${certification.commit}.`
-            : 'No build of this agent on the main branch is certified.'}
+          {status(certification)}
         </Text>
+        {deployed && deployed.experimentId !== certification?.experimentId && (
+          <Text variant="sm" color="secondary">
+            {`Production runs commit ${deployed.commit}, deployed on ${day(deployed.release?.deployedAt)}.`}
+          </Text>
+        )}
         {latest && (blocked || !certification) && (
           <Text variant="sm" color="secondary">
             {latest.passed
@@ -137,6 +171,8 @@ function AgentCard({ entry, workspaceId }: { entry: Entry; workspaceId?: string 
           Identifier <span className="font-mono">{agent.id}</span>
         </Text>
       </div>
+
+      {awaiting && <Approval experimentId={certification.experimentId} evidence={evidence} onApproved={onApproved} />}
 
       {gated.length + watched.length > 0 && (
         <table className="w-full text-left text-sm">
@@ -156,6 +192,7 @@ function AgentCard({ entry, workspaceId }: { entry: Entry; workspaceId?: string 
                 name={key}
                 certified={certification?.scores[key]}
                 live={production.scores[key]}
+                alert={production.alerts[key]}
                 drifting={drift.includes(key)}
               />
             ))}
@@ -168,11 +205,7 @@ function AgentCard({ entry, workspaceId }: { entry: Entry; workspaceId?: string 
           <Open to={`${base}/projects/p/${agent.productionProjectId}`}>Production traces</Open>
           <Open to={`${base}/projects/p/${agent.stagingProjectId}`}>Staging traces</Open>
           <Open to={`${base}/datasets/${agent.datasetId}`}>Certification dataset</Open>
-          {certification && (
-            <Open to={`${base}/datasets/${agent.datasetId}/compare?selectedSessions=${certification.experimentId}`}>
-              Certification evidence
-            </Open>
-          )}
+          {evidence && <Open to={evidence}>Certification evidence</Open>}
           {blocked && (
             <Open to={`${base}/datasets/${agent.datasetId}/compare?selectedSessions=${blocked.experimentId}`}>
               Blocked experiment
@@ -184,13 +217,49 @@ function AgentCard({ entry, workspaceId }: { entry: Entry; workspaceId?: string 
   );
 }
 
+// The button that approves a build for Production. Each viewer sees it. LangSmith refuses the update
+// if the viewer's role cannot update the experiment, and the reason is shown as LangSmith gave it.
+function Approval(props: { experimentId: string; evidence: string | null; onApproved: () => void }) {
+  const { experimentId, evidence, onApproved } = props;
+  const [approving, setApproving] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+
+  const approveBuild = () => {
+    setApproving(true);
+    setRefusal(null);
+    approve(experimentId)
+      .then(onApproved, (e) => setRefusal(reason(e)))
+      .finally(() => setApproving(false));
+  };
+
+  return (
+    <div className="flex flex-col gap-space-2">
+      <div className="flex flex-wrap items-center gap-space-4">
+        <Button size="sm" loading={approving} disabled={approving} onClick={approveBuild}>
+          Approve for Production
+        </Button>
+        {evidence && <Open to={evidence}>Read the evidence first</Open>}
+      </div>
+      {refusal && (
+        <Banner intent="error" title="The build was not approved">
+          {refusal} LangSmith decides who can approve: your role must have permission to update the experiment
+          (projects:update).
+        </Banner>
+      )}
+    </div>
+  );
+}
+
+const COMPARES = { lt: 'below', lte: 'at or below', gt: 'above', gte: 'at or above' } as const;
+
 function CheckRow(props: {
   name: string;
   certified?: number;
   live?: { avg: number; n: number };
+  alert?: Alert;
   drifting: boolean;
 }) {
-  const { name, certified, live, drifting } = props;
+  const { name, certified, live, alert, drifting } = props;
   const inGate = certified !== undefined;
   return (
     <tr className="border-b border-default align-top last:border-0">
@@ -215,6 +284,11 @@ function CheckRow(props: {
         ) : (
           <Text as="span" variant="xs" color="tertiary">
             No runs scored
+          </Text>
+        )}
+        {alert && (
+          <Text variant="xs" color="tertiary">
+            {`An alert fires when the mean over ${alert.windowMinutes} minutes is ${COMPARES[alert.operator]} ${percent(alert.threshold)}.`}
           </Text>
         )}
       </td>
