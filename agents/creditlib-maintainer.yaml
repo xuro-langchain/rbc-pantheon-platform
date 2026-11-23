@@ -5,4 +5,19 @@ owner: credit-analytics-engineering
 source: github.com/xuro-langchain/rbc-credit-memo-agent
 type: coding                     # LangSmith shows cost for each pull request for a coding agent.
 tier: 2                          # changes code that tier-1 agents run
-harbor: [maintenance]            # graded on the library it leaves behind, with tests it never sees
+
+# This agent has no dataset of questions and answers. It is certified on a Harbor suite:
+# each trial is graded on the library that the agent leaves, with tests that it never sees.
+harbor: [maintenance]
+dataset: creditlib-maintainer-harbor-maintenance       # where Harbor records the suite's experiments
+hard_fail: [issue_fixed, nothing_broken, own_tests_pass]   # the verifier's checks
+
+# The agent shares a repository with credit-memo. Only these paths can change what it does.
+paths:
+  - src/creditlib_maintainer/*
+  - src/credit_memo/sandbox/*
+  - src/credit_memo/model.py
+  - harbor/*
+  - langgraph.maintainer.json
+  - pyproject.toml
+  - uv.lock

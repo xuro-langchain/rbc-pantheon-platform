@@ -4,10 +4,14 @@
     python gate/certify.py --agent-repo . --certify            On main. A pass becomes the certified baseline.
     python gate/certify.py --agent-repo . --experiment NAME    Apply the gate to an existing experiment.
     python gate/certify.py --agent-repo . --force              Do a full run in all conditions.
+    python gate/certify.py --agent-repo . --agent-file FILE    Certify a second agent in the same repository.
 
 The gate does these steps:
 
-1. It runs the agent on each example in its certification dataset.
+1. It runs the agent on each example in its certification dataset. An agent whose
+   file has no `entrypoint` is certified on a Harbor suite instead: the suite is the
+   dataset, a trial is a run, and the verifier's checks are the scores. Harbor
+   records each job in LangSmith as an experiment, so the steps after this one are the same.
 2. It waits for the platform's evaluators. They are bound to the dataset, so
    LangSmith scores each run with them and an agent's repository cannot remove them.
 3. It applies policy.yaml for the agent's risk tier.
@@ -35,10 +39,12 @@ from dataclasses import dataclass
 import yaml
 from langsmith import Client, evaluate
 
-from checks import harbor_check, score_check
+from checks import harbor_check, harbor_experiment, run_suite, score_check
 from evidence import summary
 from experiments import certified_baseline, collect_scores, mark, passed_with
 from fingerprint import PLATFORM, fingerprint
+
+COMMIT = os.environ.get("GITHUB_SHA", "local")[:7]
 
 
 @dataclass
@@ -53,6 +59,17 @@ class Subject:
     def tier(self) -> dict:
         return self.policy["tiers"][self.registered["tier"]]
 
+    @property
+    def on_harbor(self) -> bool:
+        """Is this agent certified on a Harbor suite, with no dataset run of its own?"""
+        return "entrypoint" not in self.agent
+
+    @property
+    def more_suites(self) -> list[str]:
+        """The Harbor suites that the gate runs after the main experiment."""
+        suites = self.registered.get("harbor", [])
+        return suites[1:] if self.on_harbor else suites
+
     # Checks come from three places: the policy, the agent's registration, and the agent's repository.
     # Each place can add checks. None can remove a check.
     @property
@@ -64,8 +81,8 @@ class Subject:
         return self.policy["soft_fail"] + self.registered["soft_fail"] + self.agent.get("soft_fail", [])
 
 
-def load_subject(repo: pathlib.Path) -> Subject:
-    agent = yaml.safe_load((repo / "agent.yaml").read_text())
+def load_subject(repo: pathlib.Path, agent_file: str) -> Subject:
+    agent = yaml.safe_load((repo / agent_file).read_text())
     registry = json.loads((PLATFORM / "registry.lock.json").read_text())
     if agent["agent"] not in registry:
         sys.exit(f"{agent['agent']} is not registered with the platform.")
@@ -79,19 +96,29 @@ def imported(reference: str):
     return getattr(importlib.import_module(module), name)
 
 
-def run_agent(client: Client, subject: Subject, commit: str, print_: str) -> str:
+def run_agent(client: Client, subject: Subject, print_: str) -> str:
     """Run the agent on its certification dataset. Return the name of the experiment."""
     agent, registered = subject.agent, subject.registered
     examples = client.list_examples(dataset_id=registered["dataset_id"], as_of=agent["dataset_tag"])
     experiment = evaluate(
         imported(agent["entrypoint"]), data=examples, evaluators=imported(agent["evaluators"]),
         num_repetitions=subject.tier["repetitions"], max_concurrency=8,
-        experiment_prefix=f"{agent['agent']}-{commit}",
-        metadata={"git_sha": commit, "git_ref": os.environ.get("GITHUB_REF_NAME", "local"),
+        experiment_prefix=f"{agent['agent']}-{COMMIT}",
+        metadata={"git_sha": COMMIT, "git_ref": os.environ.get("GITHUB_REF_NAME", "local"),
                   "pr": os.environ.get("PR_NUMBER", ""), "policy_version": subject.policy["version"],
                   "dataset_tag": agent["dataset_tag"], "tier": registered["tier"], "fingerprint": print_},
     )
     return experiment.experiment_name
+
+
+def run_on_harbor(client: Client, subject: Subject, print_: str) -> str:
+    """Run the agent's first Harbor suite, one time for each repetition. Return the name of the experiment."""
+    job = run_suite(subject.repo, subject.registered["harbor"][0], attempts=subject.tier["repetitions"])
+    experiment = job and harbor_experiment(client, subject.registered["dataset_id"], job)
+    if experiment is None:
+        sys.exit("The Harbor suite made no experiment in LangSmith. Look at the job log.")
+    mark(client, experiment, {"fingerprint": print_, "policy_version": subject.policy["version"]})
+    return experiment.name
 
 
 def apply_policy(subject: Subject, runs: int, scores: dict, baseline_scores: dict) -> tuple[list[dict], dict]:
@@ -115,13 +142,13 @@ def harbor_checks(subject: Subject, experiment) -> list[dict]:
     """
     stored = {check["key"]: check for check in json.loads((experiment.metadata or {}).get("harbor", "[]"))
               if check["of"]}
-    return [stored.get(f"harbor:{suite}") or harbor_check(subject.repo, suite)
-            for suite in subject.registered.get("harbor", [])]
+    return [stored.get(f"harbor:{suite}") or harbor_check(subject.repo, suite) for suite in subject.more_suites]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--agent-repo", default=".")
+    parser.add_argument("--agent-file", default="agent.yaml")
     parser.add_argument("--certify", action="store_true")
     parser.add_argument("--experiment")
     parser.add_argument("--force", action="store_true")
@@ -129,15 +156,15 @@ def main() -> None:
 
     repo = pathlib.Path(args.agent_repo).resolve()
     sys.path[:0] = [str(repo), str(repo / "src")]   # The agent's entrypoint and evaluators are imported from here.
-    subject = load_subject(repo)
+    subject = load_subject(repo, args.agent_file)
     dataset_id = subject.registered["dataset_id"]
-    commit = os.environ.get("GITHUB_SHA", "local")[:7]
     client = Client()
 
     # Get an experiment: the one named, one that already passed with this fingerprint, or a new full run.
     print_ = fingerprint(repo, subject.policy, subject.registered)
     carried = None if args.force or args.experiment else passed_with(client, dataset_id, print_)
-    name = args.experiment or carried or run_agent(client, subject, commit, print_)
+    run = run_on_harbor if subject.on_harbor else run_agent
+    name = args.experiment or carried or run(client, subject, print_)
     evidence = "re-gated" if args.experiment else "carried forward" if carried else "full run"
 
     # Decide.
@@ -158,10 +185,10 @@ def main() -> None:
     record = {
         "agent": subject.agent["agent"], "tier": subject.registered["tier"],
         "decision": "certified" if passed else "blocked",
-        "git_sha": commit, "pr": os.environ.get("PR_NUMBER") or None,
+        "git_sha": COMMIT, "pr": os.environ.get("PR_NUMBER") or None,
         "fingerprint": print_, "evidence": evidence,
         "policy_version": subject.policy["version"], "platform_ref": os.environ.get("PANTHEON_REF", "local"),
-        "dataset": {"id": dataset_id, "tag": subject.agent["dataset_tag"]},
+        "dataset": {"id": dataset_id, "tag": subject.agent.get("dataset_tag")},
         "experiment": {"name": experiment.name, "id": str(experiment.id), "url": experiment.url},
         "baseline": baseline and {"name": baseline["name"], "id": baseline["id"]},
         "runs": runs, "repetitions": subject.tier["repetitions"],

@@ -15,7 +15,8 @@ locals {
   targets = { dataset = "dataset_id", staging = "staging_project_id", production = "production_project_id" }
   bindings = merge([
     for agent, entry in local.agents : {
-      for pair in setproduct(concat(local.standard, entry.hard_fail), keys(local.targets)) :
+      # A check that has no evaluator here gets its score from somewhere else, such as a Harbor verifier.
+      for pair in setproduct(concat(local.standard, [for key in entry.hard_fail : key if contains(keys(local.sources), key)]), keys(local.targets)) :
       "${agent}/${pair[0]}/${pair[1]}" => { agent = agent, evaluator = pair[0], target = pair[1], entry = entry }
     }
   ]...)
