@@ -12,9 +12,10 @@ The review of your pull request is a control: an evaluator scores production tra
 
    ```bash
    uv run --env-file .env python try_evaluator.py evaluators/proposed/<your-name>/<feedback_key>.py \
-       --project credit-memo-precert
+       --project credit-memo-staging
    ```
 
+   `credit-memo-staging` is the project of the agent's Staging environment.
    The command prints the mean score and the runs that failed. It writes nothing to LangSmith.
 4. Open a pull request. Say what the evaluator finds and how many runs fail.
 
@@ -24,7 +25,7 @@ The evaluator then scores each registered agent's dataset, staging project and p
 
 ## Propose an LLM judge
 
-1. Make the judge in the LangSmith UI on the `credit-memo-precert` project.
+1. Make the judge in the LangSmith UI on the **Staging** environment of the `credit-memo` agent.
    Name its feedback key `<key>_<your-name>`.
 2. Align it: label about 20 runs, compare the judge with your labels, and correct the prompt.
 3. Open a pull request that adds `evaluators/proposed/<your-name>/<key>.md`.
