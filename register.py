@@ -92,13 +92,8 @@ class Registrar:
                                    "Use the note to say why.",
             "rubric_items": [{"feedback_key": key, "description": f"Your verdict on {key}"} for key in checks],
         }
-        # The queue page shows a score field only for a check that has a feedback configuration.
-        # An evaluator makes one with its first score. No evaluator scores a check under `review_each_run`.
         if each_run:
-            configured = {c["feedback_key"] for c in self.call("GET", "/feedback-configs", params={"key": each_run})}
-            for key in set(each_run) - configured:
-                self.call("POST", "/feedback-configs", json={
-                    "feedback_key": key, "feedback_config": {"type": "continuous", "min": 0, "max": 1}})
+            self.score_fields(each_run)
         view = HERE / "queue_views" / f"{agent['name']}.js"
         if view.exists():
             queue["custom_view_id"] = self.queue_view(queue["name"], view.read_text())
@@ -107,6 +102,16 @@ class Registrar:
             return self.call("POST", "/annotation-queues", json=queue)["id"]
         self.call("PATCH", f"/annotation-queues/{found[0]['id']}", json=queue)   # The checks and the view can change.
         return found[0]["id"]
+
+    def score_fields(self, checks: list[str]) -> None:
+        """Make a feedback configuration for each check that has none. The queue page shows a score field only for a check with one.
+
+        An evaluator makes the configuration with its first score. No evaluator scores a check under `review_each_run`.
+        """
+        configured = {c["feedback_key"] for c in self.call("GET", "/feedback-configs", params={"key": checks})}
+        for key in set(checks) - configured:
+            self.call("POST", "/feedback-configs", json={
+                "feedback_key": key, "feedback_config": {"type": "continuous", "min": 0, "max": 1}})
 
     def queue_view(self, name: str, code: str) -> str:
         """Upload a view for a review queue and return its ID. The code needs no build step, so it is also the compiled code."""
