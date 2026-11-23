@@ -173,16 +173,25 @@ async function production(agent: Agent): Promise<Production> {
   return { scores, alerts: await alerts(agent.productionProjectId) };
 }
 
-// Who is signed in, for the approval record. LangSmith's audit log is the authority on who approved.
-// An app cannot read the list of members, so the email comes from the viewer's own login methods.
-// An API key has no user, so under `langsmith apps dev` the record names no person.
+// Who is signed in, for the approval record: the viewer's LangSmith user ID. LangSmith's audit log is
+// the authority on who approved. An API key has no user, so under `langsmith apps dev` the record names no person.
 async function viewer(): Promise<string> {
-  const logins = await get<{ email?: string }[]>('/api/v1/orgs/current/user/login-methods').catch(() => []);
-  const email = logins.find((login) => login.email)?.email;
-  if (email) return email;
   const userId = await get<string>('/api/v1/me/ls_user_id').catch(() => null);
-  return userId ? `user ${userId}` : 'a signed-in user (refer to the audit log)';
+  return userId ?? 'a signed-in user (refer to the audit log)';
 }
+
+// The email of each user ID. An app cannot read the list of members. LangSmith gives an app this lookup
+// so that it can show a person in place of an ID. An ID with no result stays as it is.
+async function emails(userIds: string[]): Promise<Record<string, string>> {
+  if (userIds.length === 0) return {};
+  type Found = { user_infos: Record<string, { email: string }> };
+  const found = (await window.langsmith
+    .call('POST /workspaces/current/users/info', { body: { ls_user_ids: userIds } })
+    .catch(() => ({ user_infos: {} }))) as Found;
+  return Object.fromEntries(Object.entries(found.user_infos).map(([id, user]) => [id, user.email]));
+}
+
+const USER_ID = /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/;
 
 // Approve a certified build for Production. The update needs permission on the experiment,
 // so LangSmith decides who can approve. An update writes the whole metadata, so read it again first.
@@ -225,6 +234,14 @@ export async function loadRegistry(): Promise<Entry[]> {
     const agent = await registered(item);
     if (!agent) continue;
     entries.push({ agent, ...(await gateDecisions(agent)), production: await production(agent) });
+  }
+  // An approval record holds the approver's user ID. Show the email in its place.
+  const releases = entries.flatMap(({ certification, deployed }) => [certification?.release, deployed?.release]);
+  const approved = releases.filter((release) => release?.approvedBy && USER_ID.test(release.approvedBy));
+  const email = await emails([...new Set(approved.map((release) => release!.approvedBy!.match(USER_ID)![0]))]);
+  for (const release of approved) {
+    const userId = release!.approvedBy!.match(USER_ID)![0];
+    release!.approvedBy = email[userId] ?? release!.approvedBy;
   }
   return entries.sort((a, b) => a.agent.tier - b.agent.tier || a.agent.name.localeCompare(b.agent.name));
 }
