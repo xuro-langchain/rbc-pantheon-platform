@@ -7,7 +7,7 @@ import { EmptyState } from '@langchain/macaw-components/EmptyState';
 import { ErrorState } from '@langchain/macaw-components/ErrorState';
 import { SkeletonRows } from '@langchain/macaw-components/Skeleton';
 import { Text } from '@langchain/macaw-components/Text';
-import { alertsProjectId, approve, drifted, loadRegistry, type Alert, type Certification, type Entry } from './registry';
+import { approve, drifted, loadRegistry, type Alert, type Certification, type Entry } from './registry';
 
 const TIER = {
   1: { label: 'Tier 1 · customer decisions', color: 'error' },
@@ -19,12 +19,9 @@ export function App({ metadata }: { data: unknown; metadata?: RenderMetadata }) 
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const [alertsProject, setAlertsProject] = useState<string | null>(null);
-
   const load = () => loadRegistry().then(setEntries, (e) => setError(reason(e)));
   useEffect(() => {
     load();
-    alertsProjectId().then(setAlertsProject);
   }, []);
 
   if (error) return <ErrorState title="The registry could not be loaded" message={error} withoutOverlay />;
@@ -44,11 +41,6 @@ export function App({ metadata }: { data: unknown; metadata?: RenderMetadata }) 
           cover all production runs, not only recent ones. You see what your role allows, and a score never
           needs trace content.
         </Text>
-        {alertsProject && metadata?.workspaceId && (
-          <div>
-            <Open to={`/o/${metadata.workspaceId}/projects/p/${alertsProject}`}>Alerts that fired</Open>
-          </div>
-        )}
       </header>
 
       {entries === null && <SkeletonRows rows={6} />}
