@@ -50,11 +50,13 @@ def tag(resource_type: str, resource_id: str, *value_ids: str) -> None:
 
 
 def langsmith_agent(agent: dict):
+    """The LangSmith agent for a registration. Make it if it does not exist, and keep its name the same as the title."""
     try:
-        return client.agents.retrieve(agent["name"])
+        record = client.agents.retrieve(agent["name"])
     except NotFoundError:
         return client.agents.create(id=agent["name"], name=agent["title"], source_type="EXTERNAL",
                                     agent_type=agent.get("type", "custom").upper())
+    return record if record.name == agent["title"] else client.agents.update(agent["name"], name=agent["title"])
 
 
 def dataset(name: str) -> str:

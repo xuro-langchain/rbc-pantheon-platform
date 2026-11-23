@@ -1,6 +1,6 @@
 # One file for each agent in certification. `register.py` makes the LangSmith resources from it.
 name: credit-memo                # The identifier. It is also the agent's identifier in LangSmith.
-title: Credit memo
+title: Credit Memo Agent
 description: Drafts commercial credit memos for credit committee.
 owner: commercial-banking-ai
 source: github.com/xuro-langchain/rbc-credit-memo-agent
