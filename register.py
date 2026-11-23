@@ -65,15 +65,18 @@ def review_queue(agent: dict) -> str | None:
     """The queue where people review this agent's failed production runs. A reviewer gives a verdict for each check."""
     if not agent.get("review"):
         return None
-    name = f"{agent['name']}: review"
-    found = call("GET", "/annotation-queues", params={"name": name})
-    return found[0]["id"] if found else call("POST", "/annotation-queues", json={
-        "name": name,
+    queue = {
+        "name": f"{agent['name']}: review",
         "description": f"Production runs of {agent['title']} that failed a check. An automation adds them.",
         "rubric_instructions": "Read the memo. For each check, give your own verdict: 1 if the memo passes, 0 if it fails. "
                                "Say why in the comment. Your verdict can differ from the evaluator's.",
         "rubric_items": [{"feedback_key": key, "description": f"Your verdict on {key}"} for key in agent["review"]],
-    })["id"]
+    }
+    found = call("GET", "/annotation-queues", params={"name": queue["name"]})
+    if not found:
+        return call("POST", "/annotation-queues", json=queue)["id"]
+    call("PATCH", f"/annotation-queues/{found[0]['id']}", json=queue)   # The checks under `review` can change.
+    return found[0]["id"]
 
 
 def register(agent: dict) -> dict:
