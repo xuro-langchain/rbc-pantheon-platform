@@ -30,3 +30,11 @@ def test_the_gate_stops_when_the_wait_ends(polls, monkeypatch):
 def test_with_no_expected_number_the_runs_that_arrived_are_all(polls):
     next(polls)   # One run has arrived, and it has its score.
     assert experiments.collect_scores(CLIENT, "experiment", ["check_a"], expected=None) == (1, {"check_a": {"a": 1}})
+
+
+def test_the_last_decision_for_a_fingerprint(monkeypatch):
+    """The newest experiment with the fingerprint gives the decision. An experiment that the gate did not mark gives none."""
+    marked = [{"fingerprint": "abc"}, {"fingerprint": "abc", "gate": "blocked"}, {"fingerprint": "abc", "gate": "passed"}]
+    monkeypatch.setattr(experiments, "newest_first", lambda client, dataset_id: [SimpleNamespace(metadata=marks) for marks in marked])
+    assert experiments.last_decision(CLIENT, "dataset", "abc") == "blocked"
+    assert experiments.last_decision(CLIENT, "dataset", "other") is None

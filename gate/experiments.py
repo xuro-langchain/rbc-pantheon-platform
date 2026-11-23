@@ -71,6 +71,15 @@ def passed_with(client: Client, dataset_id: str, fingerprint: str) -> str | None
     return None
 
 
+def last_decision(client: Client, dataset_id: str, fingerprint: str) -> str | None:
+    """The gate's newest decision for this fingerprint: "passed", "blocked", or None if it made no decision."""
+    for experiment in newest_first(client, dataset_id):
+        marks = experiment.metadata or {}
+        if marks.get("fingerprint") == fingerprint and marks.get("gate"):
+            return marks["gate"]
+    return None
+
+
 def latest_certified(experiments: list):
     """The latest experiment that the gate certified, if there is one. `experiments` are newest first."""
     return next((e for e in experiments if (e.metadata or {}).get("certified") == "true"), None)
