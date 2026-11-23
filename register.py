@@ -14,8 +14,8 @@ For each file, the script does these steps:
 4. It makes a review queue, if the agent lists checks under `review` or `review_each_run`, and attaches it to the agent.
    Terraform adds the automations that send failed production runs to the queue.
    It also attaches each Custom App that the agent lists under `apps`.
-5. It makes the alert log, a dataset that all agents share, if it does not exist.
-6. It writes registry.lock.json, which Terraform and the gate read.
+5. It writes registry.lock.json, which Terraform and the gate read.
+6. It makes the alert log, a dataset that all agents share, and writes its ID to alert_log.lock.json for Terraform.
 
 You can run the script again safely. It does not make a resource twice.
 """
@@ -135,7 +135,6 @@ class Registrar:
             "production_project_id": projects["PRODUCTION"],
             "dataset_id": dataset_id,
             "review_queue_id": queue_id,
-            "alerts_dataset_id": self.dataset(ALERT_LOG),
         }
 
 
@@ -147,6 +146,8 @@ def main() -> None:
         agents[agent["name"]] = agent
         print(f"{agent['name']}: tier {agent['tier']}, registered")
     (HERE / "registry.lock.json").write_text(json.dumps(agents, indent=2) + "\n")
+    # The alert log is not part of an agent's registration, so it has its own file. A change to it re-certifies nothing.
+    (HERE / "alert_log.lock.json").write_text(json.dumps({"dataset_id": registrar.dataset(ALERT_LOG)}, indent=2) + "\n")
 
 
 if __name__ == "__main__":

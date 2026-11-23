@@ -8,6 +8,8 @@
 locals {
   policy = yamldecode(file("${path.module}/../policy/policy.yaml"))
 
+  alert_log = jsondecode(file("${path.module}/../alert_log.lock.json")) # register.py makes the dataset.
+
   # The gate certifies a hard fail only at 1.0. So the certified score minus the drift tolerance is this value.
   alert_below = 1 - local.policy.drift.tolerance
 
@@ -51,7 +53,7 @@ resource "langsmith_alert_rule" "hard_fail" {
         headers      = jsonencode({ "Content-Type" = "application/json", "x-api-key" = langsmith_service_key.alerts.key })
         # LangSmith adds the alert's own fields to this body. The examples API keeps only the fields below.
         body = jsonencode({
-          dataset_id = each.value.entry.alerts_dataset_id
+          dataset_id = local.alert_log.dataset_id
           inputs = {
             agent          = each.value.agent
             check          = each.value.key
