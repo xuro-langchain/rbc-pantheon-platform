@@ -105,9 +105,10 @@ Only the latest certified build can be deployed. If a newer build is certified b
 
 ## Alerts
 
-Each hard fail that an evaluator scores in an agent's Production environment has a LangSmith [alert](https://docs.langchain.com/langsmith/alerts). [`terraform/alerts.tf`](terraform/alerts.tf) makes them from the policy and the registrations, with no extra setup.
+Each check of the gate that has a score in an agent's Production environment has a LangSmith [alert](https://docs.langchain.com/langsmith/alerts). [`terraform/alerts.tf`](terraform/alerts.tf) makes them from the policy and the registrations, with no extra setup.
 
-- An alert fires when the mean score over the window falls below 1.0 minus the policy's drift tolerance. The gate certifies a hard fail only at 1.0, so this is the certified score minus the tolerance.
+- For a hard fail, an alert fires when the mean score over the window falls below 1.0 minus the policy's drift tolerance. The gate certifies a hard fail only at 1.0.
+- For a soft fail, an alert fires when the mean falls below the floor of the agent's tier, which is the lowest score that the gate accepts.
 - The window is `alerts.window_minutes` in the policy. LangSmith allows 1 to 60 minutes.
 - A check that only a Harbor verifier scores has no score in Production, so it has no alert.
 

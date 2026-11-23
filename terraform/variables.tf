@@ -9,6 +9,12 @@ variable "alert_webhook_url_env" {
   default     = ""
 }
 
+variable "judges" {
+  description = "Feedback key => evaluator ID of an aligned LLM judge. The platform binds the judge for each agent that lists the key under soft_fail."
+  type        = map(string)
+  default     = {}
+}
+
 variable "langsmith_api_url" {
   description = "The LangSmith API that an alert calls to write to the alert log."
   type        = string

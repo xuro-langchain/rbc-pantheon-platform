@@ -1,4 +1,4 @@
-# Alerts on production scores. Each hard fail that an evaluator scores in an agent's Production
+# Alerts on production scores. Each check of the gate that has a score in an agent's Production
 # environment has one LangSmith alert. The drift check looks at 7 days each night. An alert looks at minutes.
 #
 # LangSmith keeps no record of an alert that fired: it only calls the alert's webhook. So each alert
@@ -10,15 +10,18 @@ locals {
 
   alert_log = jsondecode(file("${path.module}/../alert_log.lock.json")) # register.py makes the dataset.
 
-  # The gate certifies a hard fail only at 1.0. So the certified score minus the drift tolerance is this value.
-  alert_below = 1 - local.policy.drift.tolerance
-
+  # A check that has no evaluator and no judge here has no score in Production, so an alert on it cannot fire.
   alerts = merge([
-    for agent, entry in local.agents : {
-      # A check that has no evaluator here has no score in Production, so an alert on it cannot fire.
-      for key in concat(local.policy.hard_fail, entry.hard_fail) :
-      "${agent}/${key}" => { agent = agent, key = key, entry = entry } if contains(keys(local.sources), key)
-    }
+    for agent, entry in local.agents : merge(
+      # The gate certifies a hard fail only at 1.0. An alert fires below 1.0 minus the drift tolerance.
+      { for key in concat(local.policy.hard_fail, entry.hard_fail) :
+        "${agent}/${key}" => { agent = agent, key = key, entry = entry, below = 1 - local.policy.drift.tolerance }
+      if contains(keys(local.sources), key) },
+      # The gate holds a soft fail to the floor of the agent's tier. An alert fires below that floor.
+      { for key in concat(local.policy.soft_fail, entry.soft_fail) :
+        "${agent}/${key}" => { agent = agent, key = key, entry = entry, below = local.policy.tiers[entry.tier].floor }
+      if contains(keys(local.sources), key) || contains(keys(var.judges), key) },
+    )
   ]...)
 }
 
@@ -34,13 +37,13 @@ resource "langsmith_alert_rule" "hard_fail" {
   for_each       = local.alerts
   session_id     = each.value.entry.production_project_id
   name           = "pantheon: ${each.value.key} (${each.value.agent}, production)"
-  description    = "The mean of ${each.value.key} over ${local.policy.alerts.window_minutes} minutes is below ${local.alert_below}. The certified score is 1."
+  description    = "The mean of ${each.value.key} over ${local.policy.alerts.window_minutes} minutes is below ${each.value.below}, the lowest score that the gate accepts in Production."
   type           = "threshold"
   attribute      = "feedback_score"
   aggregation    = "avg"
   window_minutes = local.policy.alerts.window_minutes
   operator       = "lt"
-  threshold      = local.alert_below
+  threshold      = each.value.below
   filter         = "eq(feedback_key, \"${each.value.key}\")"
 
   actions = concat(
@@ -57,7 +60,7 @@ resource "langsmith_alert_rule" "hard_fail" {
           inputs = {
             agent          = each.value.agent
             check          = each.value.key
-            below          = local.alert_below
+            below          = each.value.below
             window_minutes = local.policy.alerts.window_minutes
           }
           outputs = {}
@@ -71,7 +74,7 @@ resource "langsmith_alert_rule" "hard_fail" {
       config_json = jsonencode({
         headers = jsonencode({ "Content-Type" = "application/json" })
         # A Slack webhook shows `text`.
-        body = jsonencode({ text = "${each.value.entry.title}: ${each.value.key} is below ${local.alert_below} in Production." })
+        body = jsonencode({ text = "${each.value.entry.title}: ${each.value.key} is below ${each.value.below} in Production." })
       })
     }]
   )
