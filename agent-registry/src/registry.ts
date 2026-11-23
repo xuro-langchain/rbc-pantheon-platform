@@ -3,12 +3,11 @@
 // An agent is in the registry if its Production environment has a `Risk_Tier` tag
 // (register.py sets it). The gate writes its decisions on the experiments of the
 // agent's certification dataset (gate/certify.py), and the registry reads them there.
-// The production scores come from the Production environment's feedback statistics.
+// The production scores come from the Production environment's feedback statistics, over all its runs.
 
 export type Agent = {
   id: string;
   name: string;
-  owner: string;
   tier: number;
   datasetId: string;
   stagingProjectId: string;
@@ -26,7 +25,7 @@ export type Certification = {
 // The gate's latest decision. It can be newer than the certification: a blocked attempt, for example.
 export type Attempt = { experimentId: string; at: string; commit: string; passed: boolean; blockedBy: string[] };
 
-export type Production = { runs: number; scores: Record<string, { avg: number; n: number }> };
+export type Production = { scores: Record<string, { avg: number; n: number }> };
 
 export type Entry = {
   agent: Agent;
@@ -38,21 +37,23 @@ export type Entry = {
 type LangSmithAgent = {
   id: string;
   name: string;
-  owner?: string;
   environments: { environment: string; tracer_session_id: string }[];
 };
 type ResourceTag = { key: string; values: { value: string }[] };
 type Experiment = { id: string; start_time: string; extra?: { metadata?: Record<string, string> } };
-type Project = { run_count?: number; feedback_stats?: Record<string, { avg: number | null; n: number }> };
+type Project = { feedback_stats?: Record<string, { avg: number | null; n: number }> };
 
 const get = <T,>(path: string, params: Record<string, string> = {}) =>
   window.langsmith.call(`GET ${path}`, { params }) as Promise<T>;
 
 // An agent is certified on its own dataset, or on the dataset of a Harbor suite.
+// If more than one Harbor dataset matches, the name that sorts first is used.
 async function certificationDataset(agentId: string): Promise<string | undefined> {
-  const [own] = await get<{ id: string }[]>('/api/v1/datasets', { name: `${agentId}-certification` });
+  type Dataset = { id: string; name: string };
+  const [own] = await get<Dataset[]>('/api/v1/datasets', { name: `${agentId}-certification` });
   if (own) return own.id;
-  const [suite] = await get<{ id: string }[]>('/api/v1/datasets', { name_contains: `${agentId}-harbor-` });
+  const suites = await get<Dataset[]>('/api/v1/datasets', { name_contains: `${agentId}-harbor-` });
+  const [suite] = suites.sort((a, b) => (a.name < b.name ? -1 : 1));
   return suite?.id;
 }
 
@@ -76,7 +77,6 @@ async function registered(agent: LangSmithAgent): Promise<Agent | null> {
   return {
     id: agent.id,
     name: agent.name,
-    owner: agent.owner ?? '—',
     tier: Number(tier),
     datasetId,
     stagingProjectId: staging,
@@ -122,7 +122,7 @@ async function production(agent: Agent): Promise<Production> {
   for (const [key, stat] of Object.entries(project.feedback_stats ?? {})) {
     if (stat.avg !== null) scores[key] = { avg: stat.avg, n: stat.n };
   }
-  return { runs: project.run_count ?? 0, scores };
+  return { scores };
 }
 
 export async function loadRegistry(): Promise<Entry[]> {
@@ -137,7 +137,8 @@ export async function loadRegistry(): Promise<Entry[]> {
   return entries.sort((a, b) => a.agent.tier - b.agent.tier || a.agent.name.localeCompare(b.agent.name));
 }
 
-// A production score that is this far below the certified score needs recertification (policy.yaml: drift.tolerance).
+// A production score that is this far below the certified score needs recertification.
+// This value must match drift.tolerance in the platform's policy/policy.yaml.
 export const DRIFT_TOLERANCE = 0.05;
 
 export function drifted(entry: Entry): string[] {

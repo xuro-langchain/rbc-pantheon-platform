@@ -9,7 +9,7 @@ dependencies = ["langsmith>=0.14.12", "pyyaml>=6"]
 dev = ["pytest>=8"]
 
 [tool.pytest.ini_options]
-pythonpath = ["gate"]
+pythonpath = [".", "gate"]
 testpaths = ["tests"]
 
 [tool.uv]

@@ -17,7 +17,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorBanner } from './ErrorBanner';
 import { FeedbackChip } from './FeedbackChip';
-import { ReviewerNotes } from './ReviewerNotes';
+import { NOTE_KEY, ReviewerNotes } from './ReviewerNotes';
 import { Spinner } from '@langchain/macaw-components/Spinner';
 import type {
   AnnotationQueue,
@@ -64,9 +64,15 @@ const VERDICTS = [
   ['Fail', 0],
 ] as const;
 
+// The config of a verdict key: a score from 0 to 1.
+const VERDICT_CONFIG = { type: 'continuous', min: 0, max: 1 } as const;
+
 interface RubricCardProps {
   item: RubricItem;
-  config: FeedbackConfig | undefined;
+  /** The key's feedback config. Null if the key has none, undefined until the configs load. */
+  config: FeedbackConfig | null | undefined;
+  /** True if the reviewer added this key with "Add". False if the key is in the queue's rubric. */
+  adhoc: boolean;
   /** The reviewer's own verdict on this key, if they gave one. */
   existingFeedback: FeedbackItem | undefined;
   /** The evaluator's verdict on this key. The reviewer reads it and cannot change it. */
@@ -86,6 +92,7 @@ interface RubricCardProps {
 function RubricCard({
   item,
   config,
+  adhoc,
   existingFeedback,
   evaluatorFeedback,
   itemType,
@@ -115,15 +122,20 @@ function RubricCard({
     }
   });
 
-  // Type comes from the feedback config, not the rubric item — a key with no
-  // config yet (e.g. a brand-new ad-hoc key) defaults to freeform, same as
-  // LangSmith's own behavior for unconfigured keys.
-  const configType = config?.type ?? 'freeform';
+  // A key in the queue's rubric is a verdict. If it has no config, the first verdict creates one.
+  // A key that the reviewer added stays free text. So does the notes key, because ReviewerNotes
+  // creates its config as freeform.
+  const isNewVerdictKey = config === null && !adhoc && item.feedback_key !== NOTE_KEY;
+  const newConfig = isNewVerdictKey ? VERDICT_CONFIG : undefined;
+
+  // The type comes from the feedback config, not from the rubric item.
+  // No input shows until the configs load, so a verdict cannot be saved with the wrong type.
+  const configType = (newConfig ?? config)?.type ?? 'freeform';
   const isCategorical = configType === 'categorical' && !!config?.categories?.length;
   // A score from 0 to 1 is a verdict: the reviewer selects Pass or Fail.
   const isPassFail = configType === 'continuous' && (config?.min ?? 0) === 0 && (config?.max ?? 1) === 1;
   const isContinuous = configType === 'continuous' && !isPassFail;
-  const isFreeform = !isCategorical && !isContinuous && !isPassFail;
+  const isFreeform = config !== undefined && !isCategorical && !isContinuous && !isPassFail;
 
   async function save(newScore: number | null, newValue: string | null, newComment?: string) {
     setSaving(true);
@@ -144,6 +156,7 @@ function RubricCard({
           score: newScore,
           value: newValue ?? undefined,
           comment: commentVal || undefined,
+          feedback_config: newConfig,
           session_id: sessionId,
         });
       } else {
@@ -153,6 +166,7 @@ function RubricCard({
           score: newScore,
           value: newValue ?? undefined,
           comment: commentVal || undefined,
+          feedback_config: newConfig,
           trace_id: traceId,
           session_id: sessionId,
           start_time: startTime,
@@ -419,10 +433,14 @@ export function FeedbackPanel({
   totalNeedsReview,
 }: Props) {
   // The reviewer's own verdicts, and the evaluators' verdicts. A verdict that this app saves has the source "app".
+  // Limit: the app does not know who the viewer is, so it treats each "app" verdict as the viewer's own.
+  // This is correct only if one reviewer scores each item. A second reviewer would change the first one's verdict.
   const [feedbackMap, setFeedbackMap] = useState<Record<string, FeedbackItem>>({});
   const [evaluatorMap, setEvaluatorMap] = useState<Record<string, FeedbackItem>>({});
   const [feedbackLoading, setFeedbackLoading] = useState(false);
-  const [feedbackConfigs, setFeedbackConfigs] = useState<Record<string, FeedbackConfig>>({});
+  // One entry for each key that was looked up. The entry is null if the key has no config.
+  const [feedbackConfigs, setFeedbackConfigs] = useState<Record<string, FeedbackConfig | null>>({});
+  const [configError, setConfigError] = useState<string | null>(null);
   const [expandedItems, setExpandedItems] = useState<boolean[]>([]);
   // Ad-hoc feedback keys added via the "+ Add" button, on top of the queue's rubric
   const [adhocKeys, setAdhocKeys] = useState<string[]>([]);
@@ -463,17 +481,20 @@ export function FeedbackPanel({
     [visibleRubricItems.map((item) => item.feedback_key).join(',')]
   );
   useEffect(() => {
-    if (rubricKeys.length === 0) {
-      setFeedbackConfigs({});
-      return;
-    }
+    if (rubricKeys.length === 0) return;
+    setConfigError(null);
     fetchFeedbackConfigs(rubricKeys)
       .then((configs) => {
-        const map: Record<string, FeedbackConfig> = {};
-        for (const c of configs) map[c.feedback_key] = c.feedback_config;
-        setFeedbackConfigs(map);
+        const found: Record<string, FeedbackConfig | null> = {};
+        for (const key of rubricKeys) found[key] = null;
+        for (const c of configs) found[c.feedback_key] = c.feedback_config;
+        // Configs belong to the workspace, not to the queue, so the earlier entries stay correct.
+        setFeedbackConfigs((earlier) => ({ ...earlier, ...found }));
       })
-      .catch((e) => console.error('Failed to load feedback configs', e));
+      .catch((e) => {
+        console.error('Failed to load feedback configs', e);
+        setConfigError(errorMessage(e));
+      });
   }, [rubricKeys]);
 
   function handleAddKey() {
@@ -608,6 +629,8 @@ export function FeedbackPanel({
               />
             )}
 
+            {configError && <ErrorBanner error={configError} />}
+
             {!queue ? (
               <div
                 role="status"
@@ -630,6 +653,7 @@ export function FeedbackPanel({
                     key={item.feedback_key}
                     item={item}
                     config={feedbackConfigs[item.feedback_key]}
+                    adhoc={adhocKeys.includes(item.feedback_key)}
                     existingFeedback={feedbackMap[item.feedback_key]}
                     evaluatorFeedback={evaluatorMap[item.feedback_key]}
                     itemType={itemType ?? 'RUN'}

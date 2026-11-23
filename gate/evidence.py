@@ -32,6 +32,8 @@ def summary(record: dict) -> str:
         lines += ["Every check that decides passed.", ""]
     elif not record["runs"]:
         lines += ["**Blocked:** the experiment has no runs.", ""]
+    elif record["runs"] < (record["expected_runs"] or 0):
+        lines += [f"**Blocked:** only {record['runs']} of {record['expected_runs']} runs arrived in LangSmith.", ""]
     for check in failed:
         lines += [f"**Blocked by `{check['key']}`:** {check.get('why') or 'the check did not pass'}.", ""]
     lines += [

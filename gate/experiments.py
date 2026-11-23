@@ -25,13 +25,14 @@ def newest_first(client: Client, dataset_id: str) -> list:
 
 
 def query_runs(client: Client, project_id, selects: list[str], days: int = 90, limit: int | None = None,
-               **filters) -> list:
-    """The runs of a project from the last `days` days, newest first. Each run has the fields in `selects`.
+               since: dt.datetime | None = None, **filters) -> list:
+    """The runs of a project, newest first. Each run has the fields in `selects`.
 
+    The runs are those that started after `since`. Without `since`, they are those from the last `days` days.
     The query has a start time, because without one it returns only the last day.
     `filters` are the other arguments of `client.runs.query`, for example `is_root=True`.
     """
-    since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
+    since = since or dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
 
     async def query() -> list:
         runs = []
@@ -50,12 +51,13 @@ def scores_of(run) -> dict[str, float]:
     return {key: float(stats.avg) for key, stats in (run.feedback_stats or {}).items() if stats.avg is not None}
 
 
-def root_scores(client: Client, project_id, days: int = 90) -> dict[str, dict[str, float]]:
-    """Each root run of a project from the last `days` days, with its scores: {run id: {feedback key: score}}.
+def root_scores(client: Client, project_id, **window) -> dict[str, dict[str, float]]:
+    """Each root run of a project, with its scores: {run id: {feedback key: score}}.
 
     LangSmith computes a run's feedback statistics, so one query returns all the scores.
+    `window` is `days` or `since`, as in `query_runs`.
     """
-    runs = query_runs(client, project_id, ["ID", "FEEDBACK_STATS"], days, is_root=True)
+    runs = query_runs(client, project_id, ["ID", "FEEDBACK_STATS"], is_root=True, **window)
     return {str(run.id): scores_of(run) for run in runs}
 
 
@@ -77,22 +79,27 @@ def certified_baseline(client: Client, dataset_id: str) -> dict | None:
     return None
 
 
-def collect_scores(client: Client, experiment: str, required: list[str]) -> tuple[int, dict[str, dict]]:
+def collect_scores(client: Client, experiment: str, required: list[str],
+                   expected: int | None) -> tuple[int, dict[str, dict]]:
     """Return the number of runs in the experiment, and {feedback key: {run id: score}}.
 
     The scores come from each run's feedback statistics. LangSmith runs the bound
-    evaluators after each run arrives. Poll until each required key has a score for
-    each run, or until the wait time ends.
+    evaluators after each run arrives. Poll until `expected` runs have arrived and each
+    required key has a score for each run, or until the wait time ends. If `expected`
+    is None, the number of runs is not known, and the runs that have arrived are taken as all.
     """
-    project = patiently(client.read_project, project_name=experiment).id
+    project = patiently(client.read_project, project_name=experiment)
     deadline = time.time() + WAIT_SECONDS
     while True:
-        by_run = root_scores(client, project)
+        # Ask from the start of the experiment. A carried-forward experiment can be older than the default window.
+        by_run = root_scores(client, project.id, since=project.start_time)
         scores: dict[str, dict] = {}
         for run, run_scores in by_run.items():
             for key, score in run_scores.items():
                 scores.setdefault(key, {})[run] = score
-        if all(len(scores.get(key, {})) == len(by_run) for key in required) or time.time() > deadline:
+        arrived = expected is None or len(by_run) >= expected
+        scored = all(len(scores.get(key, {})) == len(by_run) for key in required)
+        if (arrived and scored) or time.time() > deadline:
             return len(by_run), scores
         time.sleep(random.uniform(10, 20))   # Gates that started together do not ask together.
 

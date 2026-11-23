@@ -39,13 +39,14 @@ from dataclasses import dataclass
 import yaml
 from langsmith import Client, evaluate
 
-from checks import harbor_check, harbor_experiment, run_suite, score_check
+from checks import harbor_check, harbor_experiment, job_stats, run_suite, score_check
 from evidence import summary
 from experiments import certified_baseline, collect_scores, mark, passed_with
 from fingerprint import PLATFORM, fingerprint
 from patience import patiently
 
-COMMIT = os.environ.get("GITHUB_SHA", "local")[:7]
+# On a pull request, GITHUB_SHA is a temporary merge commit. The workflow puts the commit of the branch in GATE_COMMIT.
+COMMIT = (os.environ.get("GATE_COMMIT") or os.environ.get("GITHUB_SHA", "local"))[:7]
 
 
 @dataclass
@@ -68,11 +69,12 @@ class Subject:
     @property
     def more_suites(self) -> list[str]:
         """The Harbor suites that the gate runs after the main experiment."""
-        suites = self.registered.get("harbor", [])
+        suites = self.registered["harbor"]
         return suites[1:] if self.on_harbor else suites
 
     # Checks come from three places: the policy, the agent's registration, and the agent's repository.
-    # Each place can add checks. None can remove a check.
+    # The policy and the registration can add hard and soft checks. The repository can add soft checks only.
+    # No place can remove a check.
     @property
     def hard(self) -> list[str]:
         return self.policy["hard_fail"] + self.registered["hard_fail"]
@@ -97,8 +99,8 @@ def imported(reference: str):
     return getattr(importlib.import_module(module), name)
 
 
-def run_agent(client: Client, subject: Subject, print_: str) -> str:
-    """Run the agent on its certification dataset. Return the name of the experiment."""
+def run_agent(client: Client, subject: Subject, print_: str) -> tuple[str, int]:
+    """Run the agent on its certification dataset. Return the name of the experiment and its number of runs."""
     agent, registered = subject.agent, subject.registered
     examples = patiently(lambda: list(client.list_examples(dataset_id=registered["dataset_id"], as_of=agent["dataset_tag"])))
     experiment = evaluate(
@@ -109,17 +111,20 @@ def run_agent(client: Client, subject: Subject, print_: str) -> str:
                   "pr": os.environ.get("PR_NUMBER", ""), "policy_version": subject.policy["version"],
                   "dataset_tag": agent["dataset_tag"], "tier": registered["tier"], "fingerprint": print_},
     )
-    return experiment.experiment_name
+    return experiment.experiment_name, len(examples) * subject.tier["repetitions"]
 
 
-def run_on_harbor(client: Client, subject: Subject, print_: str) -> str:
-    """Run the agent's first Harbor suite, one time for each repetition. Return the name of the experiment."""
+def run_on_harbor(client: Client, subject: Subject, print_: str) -> tuple[str, int]:
+    """Run the agent's first Harbor suite, one time for each repetition.
+
+    Return the name of the experiment and its number of runs. A trial is a run.
+    """
     job = run_suite(subject.repo, subject.registered["harbor"][0], attempts=subject.tier["repetitions"])
     experiment = job and harbor_experiment(client, subject.registered["dataset_id"], job)
     if experiment is None:
         sys.exit("The Harbor suite made no experiment in LangSmith. Look at the job log.")
     mark(client, experiment, {"fingerprint": print_, "policy_version": subject.policy["version"], "git_sha": COMMIT})
-    return experiment.name
+    return experiment.name, job_stats(job)["n_trials"]
 
 
 def apply_policy(subject: Subject, runs: int, scores: dict, baseline_scores: dict) -> tuple[list[dict], dict]:
@@ -165,17 +170,23 @@ def main() -> None:
     print_ = fingerprint(repo, subject.policy, subject.registered)
     carried = None if args.force or args.experiment else passed_with(client, dataset_id, print_)
     run = run_on_harbor if subject.on_harbor else run_agent
-    name = args.experiment or carried or run(client, subject, print_)
+    name, expected = args.experiment or carried, None   # For an existing experiment, the number of runs is not known.
+    if name is None:
+        name, expected = run(client, subject, print_)
     evidence = "re-gated" if args.experiment else "carried forward" if carried else "full run"
 
     # Decide.
-    runs, scores = collect_scores(client, name, subject.hard + subject.soft)
+    runs, scores = collect_scores(client, name, subject.hard + subject.soft, expected)
     baseline = certified_baseline(client, dataset_id)
     checks, reported = apply_policy(subject, runs, scores, (baseline or {}).get("scores", {}))
     experiment = patiently(client.read_project, project_name=name)
     harbor = harbor_checks(subject, experiment)
     checks += harbor
-    passed = bool(runs) and all(check["pass"] for check in checks)
+    all_arrived = bool(runs) and (expected is None or runs >= expected)
+    passed = all_arrived and all(check["pass"] for check in checks)
+    # A change passes the gate on its pull request, and its evidence is carried forward on main.
+    # So a caller deploys when an experiment is certified for the first time, not when the evidence is a full run.
+    newly_certified = passed and args.certify and (experiment.metadata or {}).get("certified") != "true"
 
     # Record the decision: on the experiment, and in the evidence record.
     marks = {"gate": "passed" if passed else "blocked", "harbor": json.dumps(harbor),
@@ -186,14 +197,14 @@ def main() -> None:
 
     record = {
         "agent": subject.agent["agent"], "tier": subject.registered["tier"],
-        "decision": "certified" if passed else "blocked",
+        "decision": "certified" if passed else "blocked", "newly_certified": newly_certified,
         "git_sha": COMMIT, "pr": os.environ.get("PR_NUMBER") or None,
         "fingerprint": print_, "evidence": evidence,
         "policy_version": subject.policy["version"], "platform_ref": os.environ.get("PANTHEON_REF", "local"),
         "dataset": {"id": dataset_id, "tag": subject.agent.get("dataset_tag")},
         "experiment": {"name": experiment.name, "id": str(experiment.id), "url": experiment.url},
         "baseline": baseline and {"name": baseline["name"], "id": baseline["id"]},
-        "runs": runs, "repetitions": subject.tier["repetitions"],
+        "runs": runs, "expected_runs": expected, "repetitions": subject.tier["repetitions"],
         "checks": checks, "reported": reported,
         "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
     }

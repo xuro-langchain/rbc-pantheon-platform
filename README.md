@@ -26,16 +26,20 @@ The policy sorts failures into three kinds, because each calls for a different r
 |---|---|
 | `agents/` | The registry. Each file gives an agent's owner, risk tier and extra checks. |
 | `register.py` | Creates the LangSmith resources for each registered agent. |
+| `registry.lock.json` | The registry with the IDs of those resources. `register.py` writes it. Terraform and the gate read it. |
 | `policy/policy.yaml` | The policy. |
 | `evaluators/standard/` | Evaluators that score every agent. |
 | `evaluators/library/` | Evaluators for one kind of agent. An agent opts in from its registration file. |
 | `evaluators/proposed/` | Evaluators a team has proposed by pull request. |
+| `try_evaluator.py` | Tries a proposed evaluator on real runs. It writes nothing to LangSmith. |
 | `terraform/` | Roles, the access policy, role assignments, evaluator bindings, review automations, the judge model and the CI key. |
+| `personas.yaml` | The people who hold each role. Terraform reads it. |
 | `trace_access.py` | The one access policy Terraform can't create yet: reviewers read only the quality-assurance sample. |
 | `gate/certify.py` | The gate. It's plain Python, so any CI system can run it. It certifies an agent on a dataset or on a Harbor suite. |
 | `gate/drift.py` | The nightly drift check. |
 | `gate/patience.py` | Waits and asks LangSmith again when it is busy, so that many gates can run at the same time. |
 | `agent-registry/` | The registry as a [Custom App](https://docs.langchain.com/langsmith/custom-apps) in LangSmith. |
+| `memo-review/` | A Custom App where a reviewer works an agent's review queue. |
 | `.github/` | The gate as a reusable workflow, and the drift schedule. |
 
 ## How an agent is certified
@@ -64,6 +68,8 @@ Some agents have no dataset of questions and answers. A coding agent is one: man
 - Harbor records the job in LangSmith as an experiment: a trial is a run, and each of the verifier's checks is a feedback score. So the rest of the gate is unchanged. It reads the scores, applies the policy, keeps the fingerprint on the experiment, and writes the same evidence record.
 - The platform's standard evaluators are bound to that dataset too, so they score Harbor trials like any other run.
 
+This kind of certification has a known limit. The gate runs the agent repository's own `harbor/run.sh`, and it trusts the verifiers under `harbor/tasks/`. So a pull request can change the grader that grades it. Protect `harbor/run.sh` and `harbor/tasks/` with a `CODEOWNERS` file, and review each change to them.
+
 `creditlib-maintainer` is certified this way. It shares a repository with `credit-memo`, so each registration says which paths are its own (`paths` or `ignores`), and a change to one agent doesn't re-certify the other.
 
 ### When the gate does a full run
@@ -85,7 +91,7 @@ An agent's Production environment is tagged `Data_Classification=Sensitive`. Its
 
 The first three roles differ by project: a tag on the environment decides what the role can read there. The Compliance Reviewer differs by trace. The application marks one request in four with the metadata `qa_sample = "true"` when the trace starts, and LangSmith doesn't let that value change afterwards. The role has no `runs:read` permission of its own, and one [access policy](https://docs.langchain.com/langsmith/abac) gives it back for traces that carry the mark. A reviewer who opens any other trace gets a 404.
 
-The review automation only queues traces from the sample, so everything in a reviewer's queue is something they can open.
+The automation for the checks under `review` queues only traces from the sample, so a reviewer can open each of those. The automation for `review_each_run` has no such filter: it queues each production run. A Compliance Reviewer can't open the runs in that queue that are outside the sample, so give that queue to people who can read the agent's production traces.
 
 [`personas.yaml`](personas.yaml) assigns people to roles. In production, your identity provider does this.
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { FeedbackPanel } from './components/FeedbackPanel';
 import { LinearProgress } from '@langchain/macaw-components/LinearProgress';
 import { EmptyState } from '@langchain/macaw-components/EmptyState';
+import { ErrorBanner } from './components/ErrorBanner';
 import { QueueBar } from './components/QueueBar';
 import { RunList } from './components/RunList';
 import { RunViewer } from './components/RunViewer';
@@ -20,9 +21,16 @@ interface Props {
   metadata?: RenderMetadata;
 }
 
+// The platform names an agent's review queue "<agent>: review" (register.py).
+// The app searches for this text to find the queue to open first.
+const REVIEW_QUEUE_SEARCH = ': review';
+
+const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
 export function App({ queueId: initialQueueId }: Props) {
   const [queueId, setQueueId] = useState(initialQueueId ?? '');
   const [queue, setQueue] = useState<AnnotationQueue | null>(null);
+  const [queueError, setQueueError] = useState<string | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<string | undefined>(undefined);
   const [completing, setCompleting] = useState(false);
   const [completeError, setCompleteError] = useState<string | null>(null);
@@ -39,21 +47,26 @@ export function App({ queueId: initialQueueId }: Props) {
   const completeRef = useRef<() => void>(() => {});
   const goToAdjacentItemRef = useRef<(direction: 'prev' | 'next') => void>(() => {});
 
-  // Open on the review queue that the platform makes for an agent (register.py names it "<agent>: review").
+  // Open on a review queue. If there is more than one, open the one whose name sorts first.
+  // The reviewer can change the queue in the picker.
   useEffect(() => {
     if (initialQueueId) return;
-    fetchQueues(': review')
-      .then(([first]) => first && setQueueId((current) => current || first.id))
-      .catch((e) => console.error('Failed to find a review queue', e));
+    fetchQueues(REVIEW_QUEUE_SEARCH)
+      .then((queues) => {
+        const [first] = queues.sort((a, b) => (a.name < b.name ? -1 : 1));
+        if (first) setQueueId((current) => current || first.id);
+      })
+      .catch((e) => setQueueError(`No review queue could be found. ${errorMessage(e)}`));
   }, [initialQueueId]);
 
   useEffect(() => {
     setQueue(null);
     setSelectedItemId(undefined);
     if (!queueId) return;
+    setQueueError(null);
     fetchQueue(queueId)
       .then(setQueue)
-      .catch((e) => console.error('Failed to load queue', e));
+      .catch((e) => setQueueError(`The queue could not be loaded. ${errorMessage(e)}`));
   }, [queueId]);
 
   useEffect(() => {
@@ -134,7 +147,7 @@ export function App({ queueId: initialQueueId }: Props) {
       })
       .catch((e) => {
         console.error('Failed to mark complete', e);
-        setCompleteError(e instanceof Error ? e.message : String(e));
+        setCompleteError(errorMessage(e));
       })
       .finally(() => setCompleting(false));
   }
@@ -143,22 +156,22 @@ export function App({ queueId: initialQueueId }: Props) {
     completeRef.current = handleComplete;
   });
 
-  if (!queueId) {
-    return (
-      <div className="flex h-screen flex-col bg-surface-level-1">
-        <QueueBar selectedQueueId={queueId} onSelect={setQueueId} />
-        <div className="flex flex-1 items-center justify-center">
-          <EmptyState title="Select an annotation queue to start reviewing" />
-        </div>
-      </div>
-    );
-  }
-
   if (!queue) {
     return (
       <div className="flex h-screen flex-col bg-surface-level-1">
         <QueueBar selectedQueueId={queueId} onSelect={setQueueId} />
-        <LinearProgress />
+        {queueError ? (
+          <div className="px-4">
+            <ErrorBanner error={queueError} />
+          </div>
+        ) : (
+          queueId && <LinearProgress />
+        )}
+        {!queueId && (
+          <div className="flex flex-1 items-center justify-center">
+            <EmptyState title="Select an annotation queue to start reviewing" />
+          </div>
+        )}
       </div>
     );
   }

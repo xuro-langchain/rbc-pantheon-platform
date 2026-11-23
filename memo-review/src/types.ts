@@ -90,9 +90,10 @@ export interface FeedbackSubmission {
   score?: number | null;
   value?: string | null;
   comment?: string | null;
-  // Only reviewer notes pass this today — creates the "note" key's config as
-  // freeform the first time it's used, mirroring the real UI's RunNotesCrud.
-  feedback_config?: { type: FeedbackConfigType };
+  // Creates the key's config the first time the key is used. Reviewer notes
+  // pass freeform, mirroring the real UI's RunNotesCrud. A first verdict on a
+  // rubric key with no config passes continuous, 0 to 1.
+  feedback_config?: Pick<FeedbackConfig, 'type'> & Partial<FeedbackConfig>;
   // Without these, the backend has to look the run up by run_id alone —
   // which can miss (falls into an async/best-effort path that may never
   // land) instead of writing the feedback inline. Always pass them when

@@ -1,5 +1,6 @@
 """Tests for the gate's waits. They use no network and do not sleep."""
 import pytest
+from langsmith import APIConnectionError
 from langsmith.utils import LangSmithRateLimitError, LangSmithUserError
 
 import patience
@@ -8,13 +9,13 @@ import patience
 class Busy:
     """A call that LangSmith refuses a number of times before it answers."""
 
-    def __init__(self, refusals: int):
-        self.refusals, self.calls = refusals, 0
+    def __init__(self, refusals: int, refusal: Exception = LangSmithRateLimitError("Rate limit exceeded.")):
+        self.refusals, self.refusal, self.calls = refusals, refusal, 0
 
     def __call__(self):
         self.calls += 1
         if self.calls <= self.refusals:
-            raise LangSmithRateLimitError("Rate limit exceeded.")
+            raise self.refusal
         return "answer"
 
 
@@ -29,6 +30,13 @@ def test_a_busy_call_is_made_again(waits):
     call = Busy(refusals=3)
     assert patience.patiently(call) == "answer"
     assert call.calls == 4 and len(waits) == 3
+
+
+def test_an_error_of_the_newer_calls_is_made_again(waits):
+    """`client.runs.query` raises errors from a second set, which has no class in common with the first."""
+    call = Busy(refusals=1, refusal=APIConnectionError(request=None))   # The error needs no request here.
+    assert patience.patiently(call) == "answer"
+    assert call.calls == 2
 
 
 def test_each_wait_is_random_under_a_limit_that_doubles(waits):

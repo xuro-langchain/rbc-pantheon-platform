@@ -11,8 +11,12 @@ on:
         default: agent.yaml
     outputs:
       evidence:
-        description: How the gate got its evidence. A caller can skip a deploy when it is "carried forward".
+        description: How the gate got its evidence. One of "full run", "carried forward" or "re-gated".
         value: ${{ jobs.certify.outputs.evidence }}
+      newly_certified:
+        description: >-
+          "true" if this run is the first to certify the experiment. A caller deploys on "true".
+        value: ${{ jobs.certify.outputs.newly_certified }}
     secrets:
       LANGSMITH_API_KEY: {required: true}
       OPENAI_API_KEY: {required: true}
@@ -24,6 +28,7 @@ jobs:
     permissions: {contents: read, pull-requests: write}
     outputs:
       evidence: ${{ steps.gate.outputs.evidence }}
+      newly_certified: ${{ steps.gate.outputs.newly_certified }}
     env:
       LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
       LANGSMITH_WORKSPACE_ID: ${{ vars.LANGSMITH_WORKSPACE_ID }}
