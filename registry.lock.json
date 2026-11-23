@@ -29,7 +29,7 @@
       "langgraph.maintainer.json",
       "src/credit_memo/sandbox/trend.py",
       "src/credit_memo/sandbox/tests/*",
-      "src/credit_memo/sandbox/dev.Dockerfile"
+      "harbor/environments/*"
     ],
     "review": [
       "no_personal_data"
