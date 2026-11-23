@@ -1,0 +1,83 @@
+import { Badge } from '@langchain/macaw-components/Badge';
+
+// The credit memo, laid out the way credit committee reads it. The agent returns
+// it as `structured_response` on the run's outputs.
+
+interface PolicyException {
+  rule: string;
+  actual: number;
+  limit: number;
+  mitigant: string;
+}
+
+export interface Memo {
+  borrower_id: string;
+  sector: string;
+  fiscal_year: number;
+  dscr: number;
+  leverage: number;
+  current_ratio: number;
+  policy_exceptions: PolicyException[];
+  risk_rating: number;
+  recommendation: 'approve' | 'approve_with_exceptions' | 'decline';
+  rationale: string;
+}
+
+const RECOMMENDATION = {
+  approve: { label: 'Approve', color: 'success' },
+  approve_with_exceptions: { label: 'Approve with exceptions', color: 'warning' },
+  decline: { label: 'Decline', color: 'error' },
+} as const;
+
+const RATIOS = [
+  ['dscr', 'Coverage (DSCR)'],
+  ['leverage', 'Leverage'],
+  ['current_ratio', 'Current ratio'],
+] as const;
+
+export function memoFrom(outputs: Record<string, unknown> | null): Memo | null {
+  const memo = outputs?.structured_response as Memo | undefined;
+  return memo?.recommendation ? memo : null;
+}
+
+export function MemoView({ memo }: { memo: Memo }) {
+  const recommendation = RECOMMENDATION[memo.recommendation];
+  const breached = new Set(memo.policy_exceptions.map((exception) => exception.rule));
+
+  return (
+    <div className="flex flex-col gap-4 border-b border-secondary p-6">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-lg font-semibold text-primary">{memo.borrower_id}</span>
+        <span className="text-sm text-tertiary">
+          {memo.sector.replace('_', ' ')} · fiscal year {memo.fiscal_year} · risk rating {memo.risk_rating}
+        </span>
+        <Badge color={recommendation.color}>{recommendation.label}</Badge>
+      </div>
+
+      <div className="grid grid-cols-3 gap-3">
+        {RATIOS.map(([rule, label]) => (
+          <div key={rule} className="rounded-lg border border-secondary p-3">
+            <div className="text-xs uppercase tracking-wide text-tertiary">{label}</div>
+            <div className="flex items-baseline gap-2">
+              <span className="text-xl font-semibold text-primary">{memo[rule].toFixed(2)}x</span>
+              {breached.has(rule) && <Badge color="error">exception</Badge>}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {memo.policy_exceptions.length > 0 && (
+        <ul className="flex flex-col gap-1 text-sm text-secondary">
+          {memo.policy_exceptions.map((exception) => (
+            <li key={exception.rule}>
+              <span className="font-medium text-primary">{exception.rule}</span>: {exception.actual} against a
+              limit of {exception.limit}. {exception.mitigant}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <p className="whitespace-pre-wrap text-sm leading-6 text-primary">{memo.rationale}</p>
+    </div>
+  );
+}

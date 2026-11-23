@@ -8,3 +8,4 @@ agent_owner: []
 evaluator:
   - person@example.com
 trace_reviewer: []
+compliance_reviewer: []

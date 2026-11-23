@@ -30,7 +30,8 @@ The policy sorts failures into three kinds, because each calls for a different r
 | `evaluators/standard/` | Evaluators that score every agent. |
 | `evaluators/library/` | Evaluators for one kind of agent. An agent opts in from its registration file. |
 | `evaluators/proposed/` | Evaluators a team has proposed by pull request. |
-| `terraform/` | Roles, the access policy, role assignments, evaluator bindings, the judge model and the CI key. |
+| `terraform/` | Roles, the access policy, role assignments, evaluator bindings, review automations, the judge model and the CI key. |
+| `trace_access.py` | The one access policy Terraform can't create yet: reviewers read only the quality-assurance sample. |
 | `gate/certify.py` | The gate. It's plain Python, so any CI system can run it. |
 | `gate/drift.py` | The nightly drift check. |
 | `agent-registry/` | The registry as a [Custom App](https://docs.langchain.com/langsmith/custom-apps) in LangSmith. |
@@ -51,6 +52,7 @@ The policy sorts failures into three kinds, because each calls for a different r
 
    The gate runs the agent on every example in its certification dataset, waits for LangSmith to score every run, and applies the policy for the agent's tier. It then writes the evidence record: the decision, the policy version, the dataset version, each check with its score, and the runs that failed.
 4. **Watch production.** The same evaluators score production traffic, and `gate/drift.py` compares those scores with the certified baseline every night.
+5. **Send failures to a person.** An agent can list checks under `review` in its registration. `register.py` creates a review queue for the agent, and Terraform adds an [automation](https://docs.langchain.com/langsmith/rules) that puts each sampled production run that fails one of those checks in the queue.
 
 ### When the gate does a full run
 
@@ -67,6 +69,11 @@ An agent's Production environment is tagged `Data_Classification=Sensitive`. Its
 | Pantheon · Agent Owner | Yes | Yes |
 | Pantheon · Evaluator | Yes | Staging, yes. Production, **no**. |
 | Pantheon · Trace Reviewer (JIT) | Yes | Yes, until the grant ends |
+| Pantheon · Compliance Reviewer | Only for traces in the quality-assurance sample | Only for traces in the quality-assurance sample |
+
+The first three roles differ by project: a tag on the environment decides what the role can read there. The Compliance Reviewer differs by trace. The application marks one request in four with the metadata `qa_sample = "true"` when the trace starts, and LangSmith doesn't let that value change afterwards. The role has no `runs:read` permission of its own, and one [access policy](https://docs.langchain.com/langsmith/abac) gives it back for traces that carry the mark. A reviewer who opens any other trace gets a 404.
+
+The review automation only queues traces from the sample, so everything in a reviewer's queue is something they can open.
 
 [`personas.yaml`](personas.yaml) assigns people to roles. In production, your identity provider does this.
 
@@ -93,12 +100,18 @@ An agent's Production environment is tagged `Data_Classification=Sensitive`. Its
    terraform init && terraform apply
    ```
 
+5. Create the trace-level access policy:
+
+   ```bash
+   uv run --env-file .env python trace_access.py
+   ```
+
 Terraform keeps its state in a local file. Add a state backend before you run it from CI.
 
 ## What LangSmith doesn't do for you
 
 - There's no setting that makes an evaluator mandatory across an organization. This repository gets the same result with Terraform bindings, one shared gate and a required CI check.
 - There's no API that compares an experiment with a baseline. The gate records the certified experiment and compares against it.
-- Terraform can't create agents or datasets. `register.py` does.
+- Terraform can't create agents, datasets or review queues. `register.py` does. It can't create an access condition on run metadata either, so `trace_access.py` does.
 
 To propose an evaluator, see [CONTRIBUTING.md](CONTRIBUTING.md).
