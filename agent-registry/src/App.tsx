@@ -69,8 +69,7 @@ export function App({ metadata }: { data: unknown; metadata?: RenderMetadata }) 
             <Summary label="Latest change blocked" value={blocked} />
             <Summary label="Agents with an alert" value={drifting} />
           </div>
-          <FiredAlerts fired={fired} />
-          <Alerts entries={entries} />
+          <Notifications entries={entries} fired={fired} />
           {entries.map((entry) => (
             <AgentCard key={entry.agent.id} entry={entry} workspaceId={metadata?.workspaceId} onApproved={load} />
           ))}
@@ -80,47 +79,65 @@ export function App({ metadata }: { data: unknown; metadata?: RenderMetadata }) 
   );
 }
 
-// The alerts that LangSmith fired, newest first. Each one is a LangSmith alert on an agent's Production
-// environment (the project's Alerts page lists them).
-function FiredAlerts({ fired }: { fired: Fired[] }) {
-  if (fired.length === 0) return null;
-  return (
-    <Card intent="neutral" className="flex flex-col gap-space-2 border-l-4 border-l-error">
-      <Text variant="sm" className="font-medium">
-        Alerts that LangSmith fired
-      </Text>
-      {fired.map((alert) => (
-        <Text key={alert.id} variant="sm">
-          <span className="text-tertiary">{new Date(alert.at).toLocaleString()}</span> ·{' '}
-          <span className="font-medium">{alert.agent}</span>: the mean of{' '}
-          <span className="font-mono text-xs">{alert.check}</span> over {alert.windowMinutes} minutes in Production
-          was below {percent(alert.below)}.
-        </Text>
-      ))}
-    </Card>
-  );
-}
+// One pane for both kinds of notification, newest first:
+// - an alert that LangSmith fired on an agent's Production environment (the project's Alerts page lists the rules);
+// - a check whose score over the drift window is below its certified score. The app works this out when it loads.
+// The pane shows the latest few. A person can open it to scroll through all of them.
+const SHOWN_WHEN_CLOSED = 3;
 
-// One alert for each check that is drifting: which agent, which check, and how far it fell.
-// The app works out the alerts each time it loads. Nothing sends them, so they need no channel and no key.
-function Alerts({ entries }: { entries: Entry[] }) {
-  const alerts = entries.flatMap((entry) => drifted(entry).map((check) => ({ entry, check })));
-  if (alerts.length === 0) return null;
+function Notifications({ entries, fired }: { entries: Entry[]; fired: Fired[] }) {
+  const [open, setOpen] = useState(false);
+  const drifting = entries.flatMap((entry) =>
+    drifted(entry).map((check) => {
+      const live = entry.production.scores[check];
+      return {
+        key: `${entry.agent.id}/${check}`,
+        when: 'Now',
+        kind: 'Below the certified score',
+        text: `${entry.agent.name}: ${check} passed on ${percent(live.avg)} of ${live.n} production runs in the last ${DRIFT_WINDOW_DAYS} days. The certified build passed on ${percent(entry.certification!.scores[check])}. Recertify the agent.`,
+      };
+    })
+  );
+  const alerts = fired.map((alert) => ({
+    key: alert.id,
+    when: new Date(alert.at).toLocaleString(),
+    kind: 'LangSmith alert',
+    text: `${alert.agent}: the mean of ${alert.check} over ${alert.windowMinutes} minutes in Production was below ${percent(alert.below)}.`,
+  }));
+  const all = [...drifting, ...alerts];
+  if (all.length === 0) return null;
   return (
-    <Card intent="neutral" className="flex flex-col gap-space-2 border-l-4 border-l-error">
-      <Text variant="sm" className="font-medium">
-        {alerts.length === 1 ? '1 check below its certified score' : `${alerts.length} checks below their certified scores`}
-      </Text>
-      {alerts.map(({ entry, check }) => {
-        const live = entry.production.scores[check];
-        return (
-          <Text key={`${entry.agent.id}/${check}`} variant="sm">
-            <span className="font-medium">{entry.agent.name}</span>: <span className="font-mono text-xs">{check}</span>{' '}
-            passed on {percent(live.avg)} of {live.n} production runs in the last {DRIFT_WINDOW_DAYS} days. The
-            certified build passed on {percent(entry.certification!.scores[check])}. Recertify the agent.
+    <Card intent="neutral" className="flex flex-col gap-space-3 border-l-4 border-l-error">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-space-2">
+          <Text variant="sm" className="font-medium">
+            Notifications
           </Text>
-        );
-      })}
+          <Badge color="error" size="sm">
+            {String(all.length)}
+          </Badge>
+        </div>
+        {all.length > SHOWN_WHEN_CLOSED && (
+          <button type="button" className="text-sm text-brand underline" onClick={() => setOpen(!open)}>
+            {open ? 'Show the latest only' : `Show all ${all.length}`}
+          </button>
+        )}
+      </div>
+      <div className={`flex flex-col gap-space-3 ${open ? 'max-h-80 overflow-y-auto pr-space-2' : ''}`}>
+        {(open ? all : all.slice(0, SHOWN_WHEN_CLOSED)).map((notification) => (
+          <div key={notification.key} className="flex flex-col gap-space-1">
+            <div className="flex items-center gap-space-2">
+              <Badge color={notification.kind === 'LangSmith alert' ? 'error' : 'warning'} size="sm">
+                {notification.kind}
+              </Badge>
+              <Text as="span" variant="xs" color="tertiary">
+                {notification.when}
+              </Text>
+            </div>
+            <Text variant="sm">{notification.text}</Text>
+          </div>
+        ))}
+      </div>
     </Card>
   );
 }

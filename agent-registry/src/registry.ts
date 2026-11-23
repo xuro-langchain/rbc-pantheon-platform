@@ -174,14 +174,14 @@ async function production(agent: Agent): Promise<Production> {
 }
 
 // Who is signed in, for the approval record. LangSmith's audit log is the authority on who approved.
+// An app cannot read the list of members, so the email comes from the viewer's own login methods.
 // An API key has no user, so under `langsmith apps dev` the record names no person.
 async function viewer(): Promise<string> {
+  const logins = await get<{ email?: string }[]>('/api/v1/orgs/current/user/login-methods').catch(() => []);
+  const email = logins.find((login) => login.email)?.email;
+  if (email) return email;
   const userId = await get<string>('/api/v1/me/ls_user_id').catch(() => null);
-  if (!userId) return 'a signed-in user (refer to the audit log)';
-  const members = await get<{ email: string }[]>('/api/v1/workspaces/current/members/active', {
-    ls_user_ids: userId,
-  }).catch(() => []);
-  return members[0]?.email ?? userId;
+  return userId ? `user ${userId}` : 'a signed-in user (refer to the audit log)';
 }
 
 // Approve a certified build for Production. The update needs permission on the experiment,
@@ -206,7 +206,7 @@ type LogRow = { id: string; created_at: string; inputs: { agent: string; check: 
 export async function firedAlerts(): Promise<Fired[]> {
   const [log] = await get<{ id: string }[]>('/api/v1/datasets', { name: 'pantheon-alerts' }).catch(() => []);
   if (!log) return [];
-  const rows = await get<LogRow[]>('/api/v1/examples', { dataset: log.id, order: 'recently_created', limit: '10' }).catch(() => []);
+  const rows = await get<LogRow[]>('/api/v1/examples', { dataset: log.id, order: 'recently_created', limit: '100' }).catch(() => []);
   return rows.map(({ id, created_at, inputs }) => ({
     id,
     agent: inputs.agent,
