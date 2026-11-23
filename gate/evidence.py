@@ -15,7 +15,7 @@ def summary(record: dict) -> str:
         f"### {icon} {record['agent']}: {record['decision']} "
         f"(tier {record['tier']}, policy {record['policy_version']})", "",
         f"{HOW[record['evidence']]} Fingerprint `{record['fingerprint']}`.", "",
-        f"[Experiment]({record['experiment']['url']}) · dataset `{record['dataset']['tag']}` · "
+        f"[Experiment]({record['experiment']['url']}) · dataset `{record['dataset']['tag'] or 'Harbor suite'}` · "
         f"{record['runs']} runs ({record['repetitions']}× repetitions)", "",
         "| check | kind | score | required | certified baseline | scored | |",
         "|---|---|---|---|---|---|---|",
