@@ -16,8 +16,9 @@ import pathlib
 import subprocess
 
 import yaml
-from certify import certified_baseline
 from langsmith import Client
+
+from experiments import certified_baseline
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[1]
 
