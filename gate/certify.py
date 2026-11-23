@@ -43,6 +43,7 @@ from checks import harbor_check, harbor_experiment, run_suite, score_check
 from evidence import summary
 from experiments import certified_baseline, collect_scores, mark, passed_with
 from fingerprint import PLATFORM, fingerprint
+from patience import patiently
 
 COMMIT = os.environ.get("GITHUB_SHA", "local")[:7]
 
@@ -99,7 +100,7 @@ def imported(reference: str):
 def run_agent(client: Client, subject: Subject, print_: str) -> str:
     """Run the agent on its certification dataset. Return the name of the experiment."""
     agent, registered = subject.agent, subject.registered
-    examples = client.list_examples(dataset_id=registered["dataset_id"], as_of=agent["dataset_tag"])
+    examples = patiently(lambda: list(client.list_examples(dataset_id=registered["dataset_id"], as_of=agent["dataset_tag"])))
     experiment = evaluate(
         imported(agent["entrypoint"]), data=examples, evaluators=imported(agent["evaluators"]),
         num_repetitions=subject.tier["repetitions"], max_concurrency=8,
@@ -171,7 +172,7 @@ def main() -> None:
     runs, scores = collect_scores(client, name, subject.hard + subject.soft)
     baseline = certified_baseline(client, dataset_id)
     checks, reported = apply_policy(subject, runs, scores, (baseline or {}).get("scores", {}))
-    experiment = client.read_project(project_name=name)
+    experiment = patiently(client.read_project, project_name=name)
     harbor = harbor_checks(subject, experiment)
     checks += harbor
     passed = bool(runs) and all(check["pass"] for check in checks)

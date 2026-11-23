@@ -34,6 +34,7 @@ The policy sorts failures into three kinds, because each calls for a different r
 | `trace_access.py` | The one access policy Terraform can't create yet: reviewers read only the quality-assurance sample. |
 | `gate/certify.py` | The gate. It's plain Python, so any CI system can run it. It certifies an agent on a dataset or on a Harbor suite. |
 | `gate/drift.py` | The nightly drift check. |
+| `gate/patience.py` | Waits and asks LangSmith again when it is busy, so that many gates can run at the same time. |
 | `agent-registry/` | The registry as a [Custom App](https://docs.langchain.com/langsmith/custom-apps) in LangSmith. |
 | `.github/` | The gate as a reusable workflow, and the drift schedule. |
 

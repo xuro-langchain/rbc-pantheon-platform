@@ -19,6 +19,7 @@ import yaml
 from langsmith import Client
 
 from experiments import certified_baseline
+from patience import patiently
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[1]
 
@@ -26,7 +27,7 @@ PLATFORM = pathlib.Path(__file__).resolve().parents[1]
 def production_scores(client: Client, project_id: str, days: int) -> dict[str, float]:
     since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
     scores: dict[str, list[float]] = {}
-    for run in client.list_runs(project_id=project_id, is_root=True, start_time=since):
+    for run in patiently(lambda: list(client.list_runs(project_id=project_id, is_root=True, start_time=since))):
         for key, stats in (run.feedback_stats or {}).items():
             if stats.get("avg") is not None:
                 scores.setdefault(key, []).append(float(stats["avg"]))

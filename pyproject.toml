@@ -5,5 +5,12 @@ description = "Certification platform: registry, policy, standard evaluators, CI
 requires-python = ">=3.11"
 dependencies = ["langsmith>=0.14.12", "pyyaml>=6"]
 
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+pythonpath = ["gate"]
+testpaths = ["tests"]
+
 [tool.uv]
 package = false
