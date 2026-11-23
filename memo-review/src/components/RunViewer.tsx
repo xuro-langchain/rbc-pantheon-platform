@@ -13,6 +13,8 @@ import {
   getMessageRole,
   getToolCalls,
   getCollapsedPreview,
+  requestText,
+  toolsCalled,
   toYamlish,
   type NormalizedToolCall,
 } from '../lib/messages';
@@ -47,7 +49,6 @@ function ToolCallItem({ toolCall }: { toolCall: NormalizedToolCall }) {
           {toolCall.name && (
             <span className="font-mono text-xs font-medium text-primary">{toolCall.name}</span>
           )}
-          {toolCall.id && <span className="font-mono text-xs text-quaternary">{toolCall.id}</span>}
         </div>
         <div className="px-4 pb-4">
           <pre className="whitespace-pre-wrap break-words font-mono text-xs text-secondary">
@@ -74,10 +75,6 @@ function ToolCallsSection({ toolCalls }: { toolCalls: NormalizedToolCall[] }) {
 
 function ToolMessageCard({ message }: { message: unknown }) {
   const fields = getMessageFields(message);
-  const toolCallId = (fields.tool_call_id ??
-    (fields.additional_kwargs as Record<string, unknown> | undefined)?.tool_call_id) as
-    | string
-    | undefined;
   const toolName = typeof fields.name === 'string' ? fields.name : '';
   const content = fields.content;
   const parsedContent = (() => {
@@ -93,7 +90,6 @@ function ToolMessageCard({ message }: { message: unknown }) {
       <div className="flex items-center gap-2 px-4 py-2">
         <RoleBadge role="Tool" />
         {toolName && <span className="font-mono text-xs font-medium text-primary">{toolName}</span>}
-        {toolCallId && <span className="font-mono text-xs text-quaternary">{toolCallId}</span>}
       </div>
       <div className="px-4 pb-4">
         <pre className="whitespace-pre-wrap break-words font-mono text-xs text-secondary">
@@ -183,8 +179,11 @@ function CollapsibleSection({
   error,
   loading,
   showRawButton = true,
+  summary,
 }: {
   title: string;
+  /** What the heading shows while the section is collapsed. The default is the start of the last message. */
+  summary?: string;
   data: Record<string, unknown> | null;
   mode: IOMode;
   onModeChange: (m: IOMode) => void;
@@ -194,7 +193,7 @@ function CollapsibleSection({
 }) {
   const hasData = data && Object.keys(data).length > 0;
 
-  const preview = mode === 'collapsed' && hasData ? getCollapsedPreview(data) : '';
+  const preview = mode === 'collapsed' && hasData ? (summary ?? getCollapsedPreview(data)) : '';
 
   return (
     <div className="group flex flex-col">
@@ -266,27 +265,40 @@ function CollapsibleSection({
 
 // ── RunViewer ────────────────────────────────────────────────────────────────
 
+// The reviewer reads from the top: what was asked, why the memo is here, the memo, then how the agent got there.
 export function RunViewer({ runId, inputs, outputs, error, loading }: Props) {
   const [inputMode, setInputMode] = useState<IOMode>('expanded');
-  const [outputMode, setOutputMode] = useState<IOMode>('collapsed');
+  const [stepsMode, setStepsMode] = useState<IOMode>('collapsed');
+  const request = requestText(inputs);
   const memo = memoFrom(outputs);
+  const messages = maybeGetMessages(outputs) ?? [];
+  // With the memo laid out above, the agent's last message would show the same memo again.
+  const steps = memo ? messages.slice(0, -1) : messages;
 
   return (
     <div className="flex h-full flex-col">
+      {request ? (
+        <div className="flex flex-col gap-1 border-b border-secondary px-6 py-4">
+          <div className="text-xs font-medium uppercase tracking-wide text-tertiary">The request</div>
+          <p className="whitespace-pre-wrap text-sm leading-6 text-primary">{request}</p>
+        </div>
+      ) : (
+        <CollapsibleSection
+          title="The request"
+          data={inputs}
+          mode={inputMode}
+          onModeChange={setInputMode}
+          loading={loading}
+        />
+      )}
       {runId && <Flagged runId={runId} />}
       {memo && <MemoView memo={memo} />}
       <CollapsibleSection
-        title="The request"
-        data={inputs}
-        mode={inputMode}
-        onModeChange={setInputMode}
-        loading={loading}
-      />
-      <CollapsibleSection
-        title="The full conversation"
-        data={outputs}
-        mode={outputMode}
-        onModeChange={setOutputMode}
+        title="How the agent got there"
+        summary={steps.length > 0 ? toolsCalled(steps) : undefined}
+        data={steps.length > 0 ? { messages: steps } : outputs}
+        mode={stepsMode}
+        onModeChange={setStepsMode}
         error={error}
         loading={loading}
       />
