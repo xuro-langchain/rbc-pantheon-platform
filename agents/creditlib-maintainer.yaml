@@ -12,6 +12,10 @@ harbor: [maintenance]
 dataset: creditlib-maintainer-harbor-maintenance       # where Harbor records the suite's experiments
 hard_fail: [issue_fixed, nothing_broken, own_tests_pass]   # the verifier's checks
 
+# In production there are no hidden tests, so no evaluator can say that a patch is right.
+# A maintainer reviews each run and gives these verdicts.
+review_each_run: [patch_is_right, patch_is_in_scope]
+
 # The agent shares a repository with credit-memo. Only these paths can change what it does.
 paths:
   - src/creditlib_maintainer/*

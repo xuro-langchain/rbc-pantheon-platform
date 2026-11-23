@@ -11,7 +11,7 @@ For each file, the script does these steps:
    `Risk_Tier` is the agent's tier. The access policy and the registry app read these tags.
 3. It makes the certification dataset and attaches it to the agent. An agent that is
    certified on a Harbor suite names that suite's dataset under `dataset`.
-4. It makes a review queue, if the agent lists checks under `review`, and attaches it to the agent.
+4. It makes a review queue, if the agent lists checks under `review` or `review_each_run`, and attaches it to the agent.
    Terraform adds the automations that send failed production runs to the queue.
    It also attaches each Custom App that the agent lists under `apps`.
 5. It writes registry.lock.json, which Terraform and the gate read.
@@ -66,16 +66,23 @@ def dataset(name: str) -> str:
 
 
 def review_queue(agent: dict) -> str | None:
-    """The queue where people review this agent's failed production runs. A reviewer gives a verdict for each check."""
-    if not agent.get("review"):
+    """The queue where people review this agent's production runs. A reviewer gives a verdict for each check.
+
+    `review` lists checks that an evaluator scores: a run that fails one goes to the queue.
+    `review_each_run` lists checks that only a person can make: each production run goes to the queue.
+    """
+    checks = agent.get("review", []) + agent.get("review_each_run", [])
+    if not checks:
         return None
+    which = "Each production run" if agent.get("review_each_run") else "Production runs"
     queue = {
         "name": f"{agent['name']}: review",
-        "description": f"Production runs of {agent['title']} that failed a check. An automation adds them.",
-        "rubric_instructions": "Read the memo. For each check, give your own verdict: pass (1) or fail (0). "
-                               "Your verdict is saved next to the evaluator's and does not replace it. "
+        "description": f"{which} of {agent['title']}{'' if agent.get('review_each_run') else ' that failed a check'}. "
+                       "An automation adds them.",
+        "rubric_instructions": "Read what the agent produced. For each check, give your own verdict: pass (1) or fail (0). "
+                               "If an evaluator gave a verdict, yours is saved next to it and does not replace it. "
                                "Use the note to say why.",
-        "rubric_items": [{"feedback_key": key, "description": f"Your verdict on {key}"} for key in agent["review"]],
+        "rubric_items": [{"feedback_key": key, "description": f"Your verdict on {key}"} for key in checks],
     }
     found = call("GET", "/annotation-queues", params={"name": queue["name"]})
     if not found:

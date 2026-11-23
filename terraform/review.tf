@@ -1,5 +1,5 @@
 # Human review. A production run that fails a check goes to the agent's review queue.
-# register.py makes the queue. Each agent lists the checks under `review` in its registration.
+# register.py makes the queue. Each agent lists the checks under `review` or `review_each_run` in its registration.
 
 locals {
   # Quality assurance samples production traffic: the application sets qa_sample = "true" on a
@@ -11,6 +11,18 @@ locals {
       for key in entry.review : "${agent}/${key}" => { agent = agent, key = key, entry = entry }
     }
   ]...)
+}
+
+# An agent whose work no evaluator can grade in production lists checks under `review_each_run`.
+# Each of its production runs goes to the queue, and a person makes those checks.
+resource "langsmith_run_rule" "review_each_run" {
+  for_each      = { for agent, entry in local.agents : agent => entry if length(try(entry.review_each_run, [])) > 0 }
+  display_name  = "pantheon: review each run (${each.key})"
+  session_id    = each.value.production_project_id
+  sampling_rate = 1
+  filter        = "eq(is_root, true)"
+
+  add_to_annotation_queue_id = each.value.review_queue_id
 }
 
 resource "langsmith_run_rule" "review" {
