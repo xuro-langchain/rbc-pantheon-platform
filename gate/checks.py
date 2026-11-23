@@ -7,6 +7,8 @@ import pathlib
 import subprocess
 import tempfile
 
+from patience import patiently
+
 
 def score_check(key: str, kind: str, by_run: dict, runs: int, required: float,
                 baseline: float | None = None, max_regression: float = 0) -> dict:
@@ -39,7 +41,8 @@ def run_suite(repo: pathlib.Path, suite: str, attempts: int = 1) -> pathlib.Path
 
 def harbor_experiment(client, dataset_id: str, job: pathlib.Path):
     """The LangSmith experiment that Harbor made for a job. Harbor puts the job's name in the experiment's metadata."""
-    return next((experiment for experiment in client.list_projects(reference_dataset_id=dataset_id)
+    experiments = patiently(lambda: list(client.list_projects(reference_dataset_id=dataset_id)))
+    return next((experiment for experiment in experiments
                  if (experiment.metadata or {}).get("harbor_job_name") == job.name), None)
 
 
