@@ -13,3 +13,4 @@ ignores:                         # These paths belong to creditlib-maintainer, w
   - src/credit_memo/sandbox/tests/*
   - harbor/environments/*
 review: [no_personal_data]       # a person reviews each sampled production run that fails one of these
+apps: [memo-review]              # Custom Apps that show on the agent's page

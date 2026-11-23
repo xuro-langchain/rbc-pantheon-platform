@@ -11,8 +11,9 @@ For each file, the script does these steps:
    `Risk_Tier` is the agent's tier. The access policy and the registry app read these tags.
 3. It makes the certification dataset and attaches it to the agent. An agent that is
    certified on a Harbor suite names that suite's dataset under `dataset`.
-4. It makes a review queue, if the agent lists checks under `review`. Terraform adds the
-   automations that send failed production runs to the queue.
+4. It makes a review queue, if the agent lists checks under `review`, and attaches it to the agent.
+   Terraform adds the automations that send failed production runs to the queue.
+   It also attaches each Custom App that the agent lists under `apps`.
 5. It writes registry.lock.json, which Terraform and the gate read.
 
 You can run the script again safely. It does not make a resource twice.
@@ -93,6 +94,13 @@ def register(agent: dict) -> dict:
 
     dataset_id = dataset(agent.get("dataset", f"{agent['name']}-certification"))
     tag("dataset", dataset_id, tag_value("Data_Classification", "Synthetic"), record.tag_value_id)
+    queue_id = review_queue(agent)
+    if queue_id:
+        tag("queue", queue_id, record.tag_value_id)   # The queue shows on the agent's page.
+    for app in agent.get("apps", []):   # A Custom App has an ID after its first `langsmith apps push`.
+        published = HERE / app / ".langsmith/app.json"
+        if published.exists():
+            tag("custom_app", json.loads(published.read_text())["app_id"], record.tag_value_id)
     return {
         **agent,
         "hard_fail": agent.get("hard_fail", []),
@@ -101,7 +109,7 @@ def register(agent: dict) -> dict:
         "production_project_id": projects["PRODUCTION"],
         "dataset_id": dataset_id,
         "review": agent.get("review", []),
-        "review_queue_id": review_queue(agent),
+        "review_queue_id": queue_id,
     }
 
 
