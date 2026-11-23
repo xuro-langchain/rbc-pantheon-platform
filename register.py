@@ -71,8 +71,9 @@ def review_queue(agent: dict) -> str | None:
     queue = {
         "name": f"{agent['name']}: review",
         "description": f"Production runs of {agent['title']} that failed a check. An automation adds them.",
-        "rubric_instructions": "Read the memo. For each check, give your own verdict: 1 if the memo passes, 0 if it fails. "
-                               "Say why in the comment. Your verdict can differ from the evaluator's.",
+        "rubric_instructions": "Read the memo. For each check, give your own verdict: pass (1) or fail (0). "
+                               "Your verdict is saved next to the evaluator's and does not replace it. "
+                               "Use the note to say why.",
         "rubric_items": [{"feedback_key": key, "description": f"Your verdict on {key}"} for key in agent["review"]],
     }
     found = call("GET", "/annotation-queues", params={"name": queue["name"]})

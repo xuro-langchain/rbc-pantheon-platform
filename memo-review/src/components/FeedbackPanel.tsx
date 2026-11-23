@@ -59,10 +59,18 @@ interface Props {
 
 // ── Rubric item card ─────────────────────────────────────────────────────────
 
+const VERDICTS = [
+  ['Pass', 1],
+  ['Fail', 0],
+] as const;
+
 interface RubricCardProps {
   item: RubricItem;
   config: FeedbackConfig | undefined;
+  /** The reviewer's own verdict on this key, if they gave one. */
   existingFeedback: FeedbackItem | undefined;
+  /** The evaluator's verdict on this key. The reviewer reads it and cannot change it. */
+  evaluatorFeedback: FeedbackItem | undefined;
   itemType: QueueItemType;
   runId: string | undefined;
   feedbackThreadId: string | undefined;
@@ -79,6 +87,7 @@ function RubricCard({
   item,
   config,
   existingFeedback,
+  evaluatorFeedback,
   itemType,
   runId,
   feedbackThreadId,
@@ -111,8 +120,10 @@ function RubricCard({
   // LangSmith's own behavior for unconfigured keys.
   const configType = config?.type ?? 'freeform';
   const isCategorical = configType === 'categorical' && !!config?.categories?.length;
-  const isContinuous = configType === 'continuous';
-  const isFreeform = !isCategorical && !isContinuous;
+  // A score from 0 to 1 is a verdict: the reviewer selects Pass or Fail.
+  const isPassFail = configType === 'continuous' && (config?.min ?? 0) === 0 && (config?.max ?? 1) === 1;
+  const isContinuous = configType === 'continuous' && !isPassFail;
+  const isFreeform = !isCategorical && !isContinuous && !isPassFail;
 
   async function save(newScore: number | null, newValue: string | null, newComment?: string) {
     setSaving(true);
@@ -214,6 +225,45 @@ function RubricCard({
           {item.description && <p className="text-sm text-quaternary">{item.description}</p>}
 
           {error && <ErrorBanner error={error} />}
+
+          {evaluatorFeedback?.score != null && (
+            <div className="flex items-center gap-2 text-sm text-tertiary">
+              The evaluator's verdict
+              <Badge color={evaluatorFeedback.score === 1 ? 'success' : 'error'}>
+                {evaluatorFeedback.score === 1 ? 'Pass' : evaluatorFeedback.score === 0 ? 'Fail' : String(evaluatorFeedback.score)}
+              </Badge>
+            </div>
+          )}
+
+          {/* Pass or fail */}
+          {isPassFail && (
+            <div className="flex gap-2">
+              {VERDICTS.map(([label, verdict]) => (
+                <Button
+                  color="secondary"
+                  variant="outlined"
+                  size="sm"
+                  key={label}
+                  aria-label={`${item.feedback_key}: ${label}`}
+                  aria-pressed={score === verdict}
+                  type="button"
+                  className={cn('flex-1', score === verdict && 'bg-selected')}
+                  onClick={() => {
+                    if (score === verdict) {
+                      setScore(null);
+                      handleDelete();
+                    } else {
+                      setScore(verdict);
+                      save(verdict, null);
+                    }
+                  }}
+                  disabled={saving}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          )}
 
           {/* Category options */}
           {isCategorical && (
@@ -368,7 +418,9 @@ export function FeedbackPanel({
   completeError,
   totalNeedsReview,
 }: Props) {
+  // The reviewer's own verdicts, and the evaluators' verdicts. A verdict that this app saves has the source "app".
   const [feedbackMap, setFeedbackMap] = useState<Record<string, FeedbackItem>>({});
+  const [evaluatorMap, setEvaluatorMap] = useState<Record<string, FeedbackItem>>({});
   const [feedbackLoading, setFeedbackLoading] = useState(false);
   const [feedbackConfigs, setFeedbackConfigs] = useState<Record<string, FeedbackConfig>>({});
   const [expandedItems, setExpandedItems] = useState<boolean[]>([]);
@@ -440,6 +492,7 @@ export function FeedbackPanel({
     const subject = isThread ? feedbackThreadId : runId;
     if (!subject) {
       setFeedbackMap({});
+      setEvaluatorMap({});
       return;
     }
     setFeedbackLoading(true);
@@ -448,9 +501,11 @@ export function FeedbackPanel({
       : fetchFeedbacksForRun(subject);
     load
       .then((items) => {
-        const map: Record<string, FeedbackItem> = {};
-        for (const item of items) map[item.key] = item;
-        setFeedbackMap(map);
+        const own: Record<string, FeedbackItem> = {};
+        const evaluators: Record<string, FeedbackItem> = {};
+        for (const item of items) (item.feedback_source?.type === 'app' ? own : evaluators)[item.key] = item;
+        setFeedbackMap(own);
+        setEvaluatorMap(evaluators);
       })
       .catch((e) => console.error('Failed to load feedbacks', e))
       .finally(() => setFeedbackLoading(false));
@@ -576,6 +631,7 @@ export function FeedbackPanel({
                     item={item}
                     config={feedbackConfigs[item.feedback_key]}
                     existingFeedback={feedbackMap[item.feedback_key]}
+                    evaluatorFeedback={evaluatorMap[item.feedback_key]}
                     itemType={itemType ?? 'RUN'}
                     runId={runId}
                     feedbackThreadId={feedbackThreadId}

@@ -12,6 +12,8 @@ export interface SearchableSelectItem {
 interface Props<T extends SearchableSelectItem> {
   id?: string;
   value: string;
+  /** The name of the selected item, when the caller knows it before the list loads. */
+  valueLabel?: string;
   onSelect: (item: T) => void;
   fetchPage: (search: string, offset: number, limit: number) => Promise<T[]>;
   placeholder: string;
@@ -25,6 +27,7 @@ interface Props<T extends SearchableSelectItem> {
 export function SearchableSelect<T extends SearchableSelectItem>({
   id,
   value,
+  valueLabel,
   onSelect,
   fetchPage,
   placeholder,
@@ -116,7 +119,7 @@ export function SearchableSelect<T extends SearchableSelectItem>({
         hideSearch={false}
         disableFilter
         loading={loading}
-        placeholder={selected?.id === value ? selected.name : value || placeholder}
+        placeholder={selected?.id === value ? selected.name : valueLabel || value || placeholder}
         searchPlaceholder={searchPlaceholder}
         emptyText={error ? 'Could not load options. Close and reopen to retry.' : emptyLabel}
         disabled={disabled}

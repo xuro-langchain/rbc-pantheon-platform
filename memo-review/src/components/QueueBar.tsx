@@ -4,13 +4,14 @@ import { SearchableSelect } from './SearchableSelect';
 
 interface Props {
   selectedQueueId: string;
+  selectedQueueName?: string;
   onSelect: (queueId: string) => void;
 }
 
 // Apps get no host context, so the app picks its own queue from this bar's
 // list of the workspace's queues — paginated (25/page) and searchable by
 // name server-side via fetchQueues' name_contains.
-export function QueueBar({ selectedQueueId, onSelect }: Props) {
+export function QueueBar({ selectedQueueId, selectedQueueName, onSelect }: Props) {
   return (
     <div className="flex items-center gap-2 bg-surface-level-1 px-4 py-2">
       <label htmlFor="ls-queue-select" className="shrink-0 text-sm font-medium text-secondary">
@@ -19,6 +20,7 @@ export function QueueBar({ selectedQueueId, onSelect }: Props) {
       <SearchableSelect<AnnotationQueue>
         id="ls-queue-select"
         value={selectedQueueId}
+        valueLabel={selectedQueueName}
         onSelect={(queue) => onSelect(queue.id)}
         fetchPage={fetchQueues}
         placeholder="Select a queue…"

@@ -6,7 +6,7 @@ import { QueueBar } from './components/QueueBar';
 import { RunList } from './components/RunList';
 import { RunViewer } from './components/RunViewer';
 import { ThreadViewer } from './components/ThreadViewer';
-import { fetchQueue, markItemComplete } from './api';
+import { fetchQueue, fetchQueues, markItemComplete } from './api';
 import { useHydratedItem } from './hooks/useHydratedItem';
 import { useItemSection } from './hooks/useItemSection';
 import type { AnnotationQueue } from './types';
@@ -38,6 +38,14 @@ export function App({ queueId: initialQueueId }: Props) {
 
   const completeRef = useRef<() => void>(() => {});
   const goToAdjacentItemRef = useRef<(direction: 'prev' | 'next') => void>(() => {});
+
+  // Open on the review queue that the platform makes for an agent (register.py names it "<agent>: review").
+  useEffect(() => {
+    if (initialQueueId) return;
+    fetchQueues(': review')
+      .then(([first]) => first && setQueueId((current) => current || first.id))
+      .catch((e) => console.error('Failed to find a review queue', e));
+  }, [initialQueueId]);
 
   useEffect(() => {
     setQueue(null);
@@ -160,7 +168,7 @@ export function App({ queueId: initialQueueId }: Props) {
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-surface-level-1">
-      <QueueBar selectedQueueId={queueId} onSelect={setQueueId} />
+      <QueueBar selectedQueueId={queueId} selectedQueueName={queue.name} onSelect={setQueueId} />
       <div className="m-4 mt-3 flex min-h-0 flex-1 overflow-auto rounded-lg border border-secondary">
         <div className="flex h-full w-[280px] min-w-[280px] max-w-[280px] flex-col overflow-hidden">
           <RunList
@@ -183,6 +191,7 @@ export function App({ queueId: initialQueueId }: Props) {
               />
             ) : (
               <RunViewer
+                runId={selectedItem?.run_id}
                 inputs={selectedItem?.inputs ?? null}
                 outputs={selectedItem?.outputs ?? null}
                 error={selectedItem?.error}
