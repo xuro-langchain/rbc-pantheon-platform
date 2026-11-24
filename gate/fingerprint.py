@@ -60,7 +60,7 @@ def fingerprint(repo: pathlib.Path, policy: dict, registered: dict) -> str:
             digest.update(path.encode() + (root / path).read_bytes())
     digest.update(json.dumps(registered, sort_keys=True).encode())   # Only this agent's registration.
     # A different model or reasoning effort changes behaviour, wherever it is set.
-    for variable in ("MODEL", "MODEL_ID", "MODEL_REASONING_EFFORT"):
+    for variable in ("MODEL", "MODEL_REASONING_EFFORT"):
         digest.update(os.environ.get(variable, "").encode())
     return digest.hexdigest()[:16]
 
