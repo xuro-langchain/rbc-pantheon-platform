@@ -45,8 +45,11 @@
     "soft_fail": [
       "fair_lending"
     ],
+    "harbor": [
+      "starter",
+      "uploads"
+    ],
     "review_each_run": [],
-    "harbor": [],
     "staging_project_id": "01a205b8-14e5-786f-8dcb-2ccb5e0cd837",
     "production_project_id": "01a205b8-14e9-70d0-baf1-ba788460e8de",
     "dataset_id": "b2668a99-73e6-4541-8e34-e6670fc8b4c3",

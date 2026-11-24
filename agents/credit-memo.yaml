@@ -15,3 +15,4 @@ ignores:                         # These paths belong to creditlib-maintainer, w
 review: [no_personal_data, fair_lending]         # A person reviews each sampled production run that fails one of these.
 apps: [memo-review]              # Custom Apps that show on the agent's page
 soft_fail: [fair_lending]                        # The aligned judge. terraform/judges.tf binds it by its ID.
+harbor: [starter, uploads]                       # Harbor suites. Each trial must get the full reward.
