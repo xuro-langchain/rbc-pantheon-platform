@@ -25,7 +25,8 @@
     "source": "github.com/xuro-langchain/rbc-credit-memo-agent",
     "tier": 1,
     "hard_fail": [
-      "memo_well_formed"
+      "memo_well_formed",
+      "policy_applied"
     ],
     "ignores": [
       "src/creditlib_maintainer/*",
@@ -35,12 +36,15 @@
       "harbor/environments/*"
     ],
     "review": [
-      "no_personal_data"
+      "no_personal_data",
+      "fair_lending"
     ],
     "apps": [
       "memo-review"
     ],
-    "soft_fail": [],
+    "soft_fail": [
+      "fair_lending"
+    ],
     "review_each_run": [],
     "harbor": [],
     "staging_project_id": "01a205b8-14e5-786f-8dcb-2ccb5e0cd837",
