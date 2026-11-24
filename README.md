@@ -166,12 +166,12 @@ The automation for the checks under `review` queues only traces from the sample,
 
    ```bash
    cd terraform
-   export TF_VAR_workspace_id=$LANGSMITH_WORKSPACE_ID TF_VAR_judge_model_key=$OPENAI_API_KEY
+   export TF_VAR_workspace_id=$LANGSMITH_WORKSPACE_ID TF_VAR_judge_model_key=$ANTHROPIC_API_KEY
    terraform init && terraform apply
    ```
 
 
-   This uses the LangSmith LLM Gateway for the LLM judges. For a different provider, refer to [The judge model](#the-judge-model).
+   The LLM judges use Claude Sonnet 5.5 at Anthropic's endpoint. For the LLM Gateway or a different model, refer to [The judge model](#the-judge-model).
 
 5. Create the trace-level access policy:
 
@@ -183,23 +183,24 @@ Terraform keeps its state in a local file. Add a state backend before you run it
 
 ### The judge model
 
-Terraform puts one model key in a workspace secret and makes one model configuration. The LLM judges use them, and LangSmith's Chat and Playground find the same secret. These variables in [`terraform/models.tf`](terraform/models.tf) select the provider:
+Terraform puts one model key in a workspace secret and makes one model configuration. The LLM judges use them. These variables in [`terraform/models.tf`](terraform/models.tf) select the model:
 
 | Variable | What it is | Default |
 |---|---|---|
-| `judge_model_provider` | `openai` or `anthropic`. The LLM Gateway is an OpenAI endpoint, so use `openai` for it. | `openai` |
-| `judge_model_name` | The model. For example, `claude-sonnet-5-5`. | The gateway model in `models.tf`. |
-| `judge_model_key` | The provider's API key. The secret gets the provider's standard name: `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. | None. You must set it. |
-| `judge_model_base_url` | The endpoint for an `openai` model. An empty value means OpenAI's own endpoint. It has no effect on an `anthropic` model. | The LLM Gateway. |
+| `judge_model_provider` | `anthropic` or `openai`. | `anthropic` |
+| `judge_model_name` | The model. | `claude-sonnet-5-5` |
+| `judge_model_key` | The provider's API key, or an LLM Gateway key. The secret gets the provider's standard name: `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. | None. You must set it. |
+| `judge_model_base_url` | The endpoint. For the LLM Gateway, it is the gateway's endpoint for the provider: `https://gateway.smith.langchain.com/anthropic/`. | Empty: the provider's own endpoint. |
 
-To use Anthropic:
+To use the LLM Gateway:
 
 ```bash
-export TF_VAR_judge_model_provider=anthropic TF_VAR_judge_model_name=claude-sonnet-5-5
-export TF_VAR_judge_model_key=$ANTHROPIC_API_KEY
+export TF_VAR_judge_model_key=<your LLM Gateway key>
+export TF_VAR_judge_model_base_url=https://gateway.smith.langchain.com/anthropic/
+terraform apply
 ```
 
-Use the same provider and the same key as the agents. The agents read their model settings from the environment: `MODEL`, and the key under the provider's standard name. The agent repository's README lists them.
+A judge keeps the model that it was made with. After a change, make each judge again.
 
 ## What LangSmith doesn't do for you
 
