@@ -236,12 +236,13 @@ export async function loadRegistry(): Promise<Entry[]> {
     entries.push({ agent, ...(await gateDecisions(agent)), production: await production(agent) });
   }
   // An approval record holds the approver's user ID. Show the email in its place.
-  const releases = entries.flatMap(({ certification, deployed }) => [certification?.release, deployed?.release]);
-  const approved = releases.filter((release) => release?.approvedBy && USER_ID.test(release.approvedBy));
-  const email = await emails([...new Set(approved.map((release) => release!.approvedBy!.match(USER_ID)![0]))]);
-  for (const release of approved) {
-    const userId = release!.approvedBy!.match(USER_ID)![0];
-    release!.approvedBy = email[userId] ?? release!.approvedBy;
+  const releases = entries
+    .flatMap(({ certification, deployed }) => [certification?.release, deployed?.release])
+    .filter((release): release is Release => release != null);
+  const approverId = (release: Release) => release.approvedBy?.match(USER_ID)?.[0];
+  const email = await emails([...new Set(releases.map(approverId).filter((id): id is string => id !== undefined))]);
+  for (const release of releases) {
+    release.approvedBy = email[approverId(release) ?? ''] ?? release.approvedBy;
   }
   return entries.sort((a, b) => a.agent.tier - b.agent.tier || a.agent.name.localeCompare(b.agent.name));
 }
