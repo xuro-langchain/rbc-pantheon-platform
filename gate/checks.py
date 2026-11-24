@@ -65,12 +65,13 @@ def harbor_check(repo: pathlib.Path, suite: str) -> dict:
     stats = job_stats(job) if job else None
     trials = stats["n_trials"] if stats else 0
     graded = trials - stats["n_errors"] if stats else 0
-    reward = stats["metrics"][0]["reward"] if stats and stats["metrics"] else None
+    exact = stats["metrics"][0]["reward"] if stats and stats["metrics"] else None
+    reward = round(exact, 3) if exact is not None else None   # As a dataset check shows its mean.
     if not trials:
         why = "the suite ran no trials"
     elif graded < trials:
         why = f"only {graded} of {trials} trials were graded"
-    elif reward != 1.0:
+    elif exact != 1.0:
         why = f"the mean reward is {reward}, and every trial must get the full reward"
     else:
         why = None
