@@ -3,7 +3,7 @@ name: credit-memo                # The identifier. It is also the agent's identi
 title: Credit Memo Agent
 description: Drafts commercial credit memos for credit committee.
 owner: commercial-banking-ai
-source: github.com/xuro-langchain/rbc-credit-memo-agent
+source: github.com/xuro-langchain/rbc-agents
 tier: 1                          # decisions about customers
 hard_fail: [memo_well_formed]    # from evaluators/library, on top of the standard set
 ignores:                         # These paths belong to creditlib-maintainer, which shares the repository.

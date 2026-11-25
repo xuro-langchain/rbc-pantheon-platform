@@ -2,7 +2,7 @@ name: creditlib-maintainer
 title: Creditlib Maintainer
 description: Patches creditlib, the statement library, from analysts' issues.
 owner: credit-analytics-engineering
-source: github.com/xuro-langchain/rbc-credit-memo-agent
+source: github.com/xuro-langchain/rbc-agents
 type: coding                     # LangSmith shows cost for each pull request for a coding agent.
 tier: 2                          # changes code that tier-1 agents run
 
