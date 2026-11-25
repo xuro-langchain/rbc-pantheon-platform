@@ -5,12 +5,13 @@ description: Drafts commercial credit memos for credit committee.
 owner: commercial-banking-ai
 source: github.com/xuro-langchain/rbc-credit-memo-agent
 tier: 1                          # decisions about customers
-hard_fail: [memo_well_formed]    # from evaluators/library, on top of the standard set
+hard_fail: [memo_well_formed, policy_applied]   # From evaluators/library. The standard set also applies.
 ignores:                         # These paths belong to creditlib-maintainer, which shares the repository.
   - src/creditlib_maintainer/*
   - langgraph.maintainer.json
   - src/credit_memo/sandbox/trend.py
   - src/credit_memo/sandbox/tests/*
   - harbor/environments/*
-review: [no_personal_data]       # a person reviews each sampled production run that fails one of these
+review: [no_personal_data, fair_lending]         # A person reviews each sampled production run that fails one of these.
 apps: [memo-review]              # Custom Apps that show on the agent's page
+soft_fail: [fair_lending]                        # The aligned judge. terraform/judges.tf binds it by its ID.
