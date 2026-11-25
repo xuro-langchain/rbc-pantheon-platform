@@ -1,6 +1,6 @@
 # The model that LLM judges use. The key goes into a workspace secret, so no person and no evaluator handles it.
 # The default is Claude. The endpoint is the provider's own, or the LangSmith LLM Gateway if you set judge_model_base_url.
-# instructor/env.sh sets these variables from the model settings of the agent repository.
+# Set these variables to the agent repository's model settings, so that the judges and the agents use one provider.
 
 variable "judge_model_provider" {
   description = "The provider of the judge model: anthropic or openai."
