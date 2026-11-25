@@ -40,7 +40,7 @@ jobs:
       LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
       LANGSMITH_WORKSPACE_ID: ${{ vars.LANGSMITH_WORKSPACE_ID }}
       LANGSMITH_TRACING: "true"
-      # The provider's key and the model settings. `instructor/setup.sh secrets` uploads them. An empty value means the default.
+      # The provider's key and the model settings. An empty value means the default.
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL }}
