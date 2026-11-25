@@ -1,12 +1,36 @@
 # Pantheon platform
 
-> The certification platform's configuration: which agents are registered, what each one has to pass, who can see what, and the gate every agent's CI runs.
+The certification platform for a bank's AI agents. It holds the rules that every agent has to pass before it goes to production, and the code that checks those rules on every change. We use it in the evals series together with the [credit memo agent](https://github.com/xuro-langchain/rbc-credit-memo-agent).
 
-**In the evals series?** You only read this repository and propose evaluators to it. Start with the agent repository's [SESSIONS.md](https://github.com/xuro-langchain/rbc-credit-memo-agent/blob/main/docs/SESSIONS.md), and please do not run the steps under [Set up](#set-up-for-the-platform-team-only).
+**New here?** Start with the agent repository's [course pages](https://github.com/xuro-langchain/rbc-credit-memo-agent/blob/main/docs/README.md). As a participant, you read this repository and propose evaluators to it. Do not run the steps under [Set up](#set-up-for-the-platform-team-only), because they change the shared workspace.
 
-Agent teams own their agents. We, the platform team, own this repository and the rules that we hold every agent to. Nothing here depends on how a team builds its agent.
+This page has four parts:
 
-## Concepts
+1. [What the platform does](#1-what-the-platform-does)
+2. [The ideas you need](#2-concepts)
+3. [What you do here in the series](#3-in-the-series)
+4. [How it works, in detail](#4-reference)
+
+---
+
+## 1. What the platform does
+
+Each agent team owns its own agent. One central team, the platform team, decides what every agent has to prove before it can talk to a customer. This repository is that central team's work.
+
+The platform does four things:
+
+| Function | How | Location |
+|---|---|---|
+| It keeps a list of the agents | Each agent has one short file that says who owns it, how risky it is, and which checks it must pass | [`agents/`](agents/) |
+| It sets the rules | One file lists the checks that every agent must pass, and how strict they are for each level of risk | [`policy/policy.yaml`](policy/policy.yaml) |
+| It checks every change | A script, the gate, runs the agent, collects its scores, and applies the rules. Each agent's repository calls it on every pull request | [`gate/certify.py`](gate/certify.py) |
+| It controls who sees what | Roles and access policies decide who can read an agent's traces, and who can approve a release | [`terraform/`](terraform/) and [`personas.yaml`](personas.yaml) |
+
+An agent team can't change any of this from its own repository. That separation is the reason the platform is a repository of its own.
+
+---
+
+## 2. Concepts
 
 - **Registry**: the agents in certification, with one file each under `agents/`. Each one is also an [agent in LangSmith](https://docs.langchain.com/langsmith/agent-registry), with Staging and Production environments.
 - **Risk tier**: 1, 2 or 3. Tier 1 agents make decisions about customers. The tier sets how strict the gate is.
@@ -16,34 +40,30 @@ Agent teams own their agents. We, the platform team, own this repository and the
 
 The policy sorts failures into three kinds, because each one calls for a different response:
 
-| Kind | What it is | What happens |
+| Kind | Definition | Result |
 |---|---|---|
 | Hard fail | A check with a fixed rule. | One failed run blocks the agent, at every tier. |
 | Soft fail | A check with a score. | The score must reach the tier's floor and must not fall below the certified baseline. |
 | Drift | A production score that falls below the certified score. | The drift check opens a recertification issue and blocks nothing. |
 
-## Repository layout
 
-| Path | What it holds |
-|---|---|
-| `agents/` | The registry. Each file gives an agent's owner, risk tier and extra checks. |
-| `register.py` | Creates the LangSmith resources for each registered agent. |
-| `registry.lock.json` | The registry with the IDs of those resources. `register.py` writes it. Terraform and the gate read it. |
-| `policy/policy.yaml` | The policy. |
-| `evaluators/standard/` | Evaluators that score every agent. |
-| `evaluators/library/` | Evaluators for one kind of agent. An agent opts in from its registration file. |
-| `evaluators/proposed/` | Evaluators a team has proposed by pull request. |
-| `try_evaluator.py` | Tries a proposed evaluator on real runs. It writes nothing to LangSmith. |
-| `terraform/` | Roles, the access policy, role assignments, evaluator bindings, review automations, alerts, the judge model and the CI key. |
-| `personas.yaml` | The people who hold each role. Terraform reads it. |
-| `trace_access.py` | The one access policy Terraform can't create yet: reviewers read only the quality-assurance sample. |
-| `gate/certify.py` | The gate. It's plain Python, so any CI system can run it. It certifies an agent on a dataset or on a Harbor suite. |
-| `gate/release.py` | The release check. An agent's CI asks it if the latest certified build can go to Production. |
-| `gate/drift.py` | The nightly drift check. |
-| `gate/patience.py` | Waits and asks LangSmith again when it is busy, so that many gates can run at the same time. |
-| `agent-registry/` | The registry as a [Custom App](https://docs.langchain.com/langsmith/custom-apps) in LangSmith. |
-| `memo-review/` | A Custom App where a reviewer works an agent's review queue. |
-| `.github/` | The gate as a reusable workflow, the release check as an action, and the drift schedule. |
+---
+
+## 3. In the series
+
+As a participant, you use this repository in three ways:
+
+1. **You read it.** In session 1, we read an agent's registration in [`agents/credit-memo.yaml`](agents/credit-memo.yaml) and the rules in [`policy/policy.yaml`](policy/policy.yaml). The table in [Who sees what](#who-sees-what) explains what your role can open in LangSmith.
+2. **You try an evaluator on real runs.** In session 2, you write an evaluator and test it with `try_evaluator.py`. The command reads runs and prints scores, and it writes nothing to LangSmith.
+3. **You propose an evaluator.** You open a pull request that adds your file under `evaluators/proposed/<your-name>/`. [CONTRIBUTING.md](CONTRIBUTING.md) has the steps.
+
+To get this repository onto your machine and connected to LangSmith, follow [Getting started](https://github.com/xuro-langchain/rbc-credit-memo-agent/blob/main/docs/GETTING_STARTED.md) in the agent repository. It covers both repositories.
+
+---
+
+## 4. Reference
+
+The sections below explain each part of the platform. You don't need them to take part in the series. They are here for when you want to know how something works.
 
 ## How an agent is certified
 
@@ -206,10 +226,33 @@ terraform apply
 
 A judge keeps the model that you made it with. So after you change the model, you need to make each judge again.
 
-## What LangSmith doesn't do for you
+## Product gaps
 
 - There's no setting that makes an evaluator mandatory across an organization. We get the same result in this repository with Terraform bindings, one shared gate and a required CI check.
 - There's no API that compares an experiment with a baseline. So the gate records the certified experiment and compares against it.
 - Terraform can't create agents, datasets or review queues, so `register.py` creates them. Terraform can't create an access condition on run metadata either, so `trace_access.py` does that.
 
 If you want to propose an evaluator, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `agents/` | The registry. Each file gives an agent's owner, risk tier and extra checks. |
+| `register.py` | Creates the LangSmith resources for each registered agent. |
+| `registry.lock.json` | The registry with the IDs of those resources. `register.py` writes it. Terraform and the gate read it. |
+| `policy/policy.yaml` | The policy. |
+| `evaluators/standard/` | Evaluators that score every agent. |
+| `evaluators/library/` | Evaluators for one kind of agent. An agent opts in from its registration file. |
+| `evaluators/proposed/` | Evaluators a team has proposed by pull request. |
+| `try_evaluator.py` | Tries a proposed evaluator on real runs. It writes nothing to LangSmith. |
+| `terraform/` | Roles, the access policy, role assignments, evaluator bindings, review automations, alerts, the judge model and the CI key. |
+| `personas.yaml` | The people who hold each role. Terraform reads it. |
+| `trace_access.py` | The one access policy Terraform can't create yet: reviewers read only the quality-assurance sample. |
+| `gate/certify.py` | The gate. It's plain Python, so any CI system can run it. It certifies an agent on a dataset or on a Harbor suite. |
+| `gate/release.py` | The release check. An agent's CI asks it if the latest certified build can go to Production. |
+| `gate/drift.py` | The nightly drift check. |
+| `gate/patience.py` | Waits and asks LangSmith again when it is busy, so that many gates can run at the same time. |
+| `agent-registry/` | The registry as a [Custom App](https://docs.langchain.com/langsmith/custom-apps) in LangSmith. |
+| `memo-review/` | A Custom App where a reviewer works an agent's review queue. |
+| `.github/` | The gate as a reusable workflow, the release check as an action, and the drift schedule. |
