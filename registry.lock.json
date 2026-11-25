@@ -22,7 +22,7 @@
     "title": "Credit Memo Agent",
     "description": "Drafts commercial credit memos for credit committee.",
     "owner": "commercial-banking-ai",
-    "source": "github.com/xuro-langchain/rbc-credit-memo-agent",
+    "source": "github.com/xuro-langchain/rbc-agents",
     "tier": 1,
     "hard_fail": [
       "memo_well_formed"
@@ -53,7 +53,7 @@
     "title": "Creditlib Maintainer",
     "description": "Patches creditlib, the statement library, from analysts' issues.",
     "owner": "credit-analytics-engineering",
-    "source": "github.com/xuro-langchain/rbc-credit-memo-agent",
+    "source": "github.com/xuro-langchain/rbc-agents",
     "type": "coding",
     "tier": 2,
     "harbor": [

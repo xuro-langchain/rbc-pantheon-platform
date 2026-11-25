@@ -1,8 +1,8 @@
 # Pantheon platform
 
-The certification platform for a bank's AI agents. It holds the rules that every agent has to pass before it goes to production, and the code that checks those rules on every change. We use it in the evals series together with the [credit memo agent](https://github.com/xuro-langchain/rbc-credit-memo-agent).
+The certification platform for a bank's AI agents. It holds the rules that every agent has to pass before it goes to production, and the code that checks those rules on every change. We use it in the evals series together with the [credit memo agent](https://github.com/xuro-langchain/rbc-agents).
 
-**New here?** Start with the agent repository's [course pages](https://github.com/xuro-langchain/rbc-credit-memo-agent/blob/main/docs/README.md). As a participant, you read this repository and propose evaluators to it. Do not run the steps under [Set up](#set-up-for-the-platform-team-only), because they change the shared workspace.
+**New here?** The course starts with [Session 0](https://github.com/xuro-langchain/rbc-agents/blob/main/SESSION_0_setup.md) in the agent repository. As a participant, you read this repository and propose evaluators to it. Do not run the steps under [Set up](#set-up-for-the-platform-team-only), because they change the shared workspace.
 
 This page has four parts:
 
@@ -51,13 +51,15 @@ The policy sorts failures into three kinds, because each one calls for a differe
 
 ## 3. In the series
 
-As a participant, you use this repository in three ways:
+The series uses this repository in three sessions, and each has a page here.
 
-1. **You read it.** In session 1, we read an agent's registration in [`agents/credit-memo.yaml`](agents/credit-memo.yaml) and the rules in [`policy/policy.yaml`](policy/policy.yaml). The table in [Who sees what](#who-sees-what) explains what your role can open in LangSmith.
-2. **You try an evaluator on real runs.** In session 2, you write an evaluator and test it with `try_evaluator.py`. The command reads runs and prints scores, and it writes nothing to LangSmith.
-3. **You propose an evaluator.** You open a pull request that adds your file under `evaluators/proposed/<your-name>/`. [CONTRIBUTING.md](CONTRIBUTING.md) has the steps.
+| Session | Page | What happens here |
+|---|---|---|
+| 2 | [SESSION_2_proposing_an_evaluator.md](SESSION_2_proposing_an_evaluator.md) | You write a code evaluator, try it on real runs, and propose it by pull request |
+| 3 | [SESSION_3_cicd_and_enterprise_readiness.md](SESSION_3_cicd_and_enterprise_readiness.md) | The facilitator covers the policy, the gate in CI, access, approval and review |
+| 6 | [SESSION_6_automations.md](SESSION_6_automations.md) | The facilitator covers what runs without a person |
 
-To get this repository onto your machine and connected to LangSmith, follow [Getting started](https://github.com/xuro-langchain/rbc-credit-memo-agent/blob/main/docs/GETTING_STARTED.md) in the agent repository. It covers both repositories.
+Setup for both repositories is in the agent repository's [Session 0](https://github.com/xuro-langchain/rbc-agents/blob/main/SESSION_0_setup.md).
 
 ---
 
