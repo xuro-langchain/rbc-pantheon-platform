@@ -2,6 +2,8 @@
 
 > The certification platform's configuration: which agents are registered, what each one has to pass, who can see what, and the gate every agent's CI runs.
 
+**In the evals series?** You only read this repository and propose evaluators to it. Start with the agent repository's [SESSIONS.md](https://github.com/xuro-langchain/rbc-credit-memo-agent/blob/main/docs/SESSIONS.md), and do not run the steps under [Set up](#set-up-for-the-platform-team-only).
+
 Agent teams own their agents. The platform team owns this repository, and with it the rules every agent is held to. Nothing here depends on how an agent is built.
 
 ## Concepts
@@ -147,7 +149,9 @@ The automation for the checks under `review` queues only traces from the sample,
 
 [`personas.yaml`](personas.yaml) assigns people to roles. In production, your identity provider does this.
 
-## Set up
+## Set up, for the platform team only
+
+These steps make the workspace's roles, access policies, evaluator bindings and alerts. The platform team runs them one time for a workspace. If you work in a workspace that someone set up for you, do not run them: they change what each person in the workspace can see.
 
 1. Copy the agent repository's `.env` file into this directory.
 2. Install the dependencies:
