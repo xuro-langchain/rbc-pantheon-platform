@@ -1,23 +1,19 @@
 # Pantheon platform
 
-The certification platform for a bank's AI agents. It holds the rules that every agent has to pass before it goes to production, and the code that checks those rules on every change. We use it in the evals series together with the [credit memo agent](https://github.com/xuro-langchain/rbc-agents).
+A demo registry for the evals series. It holds the rules that each agent has to pass before it goes to production, and the code that checks those rules on each change. The series uses it with the two demo agents in [rbc-agents](https://github.com/xuro-langchain/rbc-agents).
 
-**New here?** The course starts with [Session 0](https://github.com/xuro-langchain/rbc-agents/blob/main/SESSION_0_setup.md) in the agent repository. As a participant, you read this repository and propose evaluators to it. Do not run the steps under [Set up](#set-up-for-the-platform-team-only), because they change the shared workspace.
-
-This page has four parts:
+The course starts with [Session 0](https://github.com/xuro-langchain/rbc-agents/blob/main/SESSION_0_setup.md) in the agent repository. RBC reads this repository and proposes evaluators to it. The steps under [Set up](#set-up-for-the-platform-team-only) change the shared workspace, so only LangChain runs them.
 
 1. [What the platform does](#1-what-the-platform-does)
-2. [The ideas you need](#2-concepts)
-3. [What you do here in the series](#3-in-the-series)
-4. [How it works, in detail](#4-reference)
+2. [Concepts](#2-concepts)
+3. [In the series](#3-in-the-series)
+4. [Reference](#4-reference)
 
 ---
 
 ## 1. What the platform does
 
 Each agent team owns its own agent. One central team, the platform team, decides what every agent has to prove before it can talk to a customer. This repository is that central team's work.
-
-The platform does four things:
 
 | Function | How | Location |
 |---|---|---|
@@ -26,7 +22,7 @@ The platform does four things:
 | It checks every change | A script, the gate, runs the agent, collects its scores, and applies the rules. Each agent's repository calls it on every pull request | [`gate/certify.py`](gate/certify.py) |
 | It controls who sees what | Roles and access policies decide who can read an agent's traces, and who can approve a release | [`terraform/`](terraform/) and [`personas.yaml`](personas.yaml) |
 
-An agent team can't change any of this from its own repository. That separation is the reason the platform is a repository of its own.
+An agent team can't change any of this from its own repository, which is why the platform has a repository of its own.
 
 ---
 
@@ -51,13 +47,11 @@ The policy sorts failures into three kinds, because each one calls for a differe
 
 ## 3. In the series
 
-The series uses this repository in three sessions, and each has a page here.
-
-| Session | Page | What happens here |
+| Session | Page | Content |
 |---|---|---|
-| 2 | [SESSION_2_proposing_an_evaluator.md](SESSION_2_proposing_an_evaluator.md) | You write a code evaluator, try it on real runs, and propose it by pull request |
-| 3 | [SESSION_3_cicd_and_enterprise_readiness.md](SESSION_3_cicd_and_enterprise_readiness.md) | The facilitator covers the policy, the gate in CI, access, approval and review |
-| 6 | [SESSION_6_automations.md](SESSION_6_automations.md) | The facilitator covers what runs without a person |
+| 2 | [SESSION_2_proposing_an_evaluator.md](SESSION_2_proposing_an_evaluator.md) | RBC writes a code evaluator, tries it on real runs, and proposes it by pull request |
+| 3 | [SESSION_3_cicd_and_enterprise_readiness.md](SESSION_3_cicd_and_enterprise_readiness.md) | LangChain covers the policy, the gate in CI, access and approval |
+| 6 | [SESSION_6_automations.md](SESSION_6_automations.md) | LangChain covers what runs without a person |
 
 Setup for both repositories is in the agent repository's [Session 0](https://github.com/xuro-langchain/rbc-agents/blob/main/SESSION_0_setup.md).
 
@@ -65,7 +59,7 @@ Setup for both repositories is in the agent repository's [Session 0](https://git
 
 ## 4. Reference
 
-The sections below explain each part of the platform. You don't need them to take part in the series. They are here for when you want to know how something works.
+How each part of the platform works. The series does not depend on this part.
 
 ## How an agent is certified
 
