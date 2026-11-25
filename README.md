@@ -2,25 +2,25 @@
 
 > The certification platform's configuration: which agents are registered, what each one has to pass, who can see what, and the gate every agent's CI runs.
 
-**In the evals series?** You only read this repository and propose evaluators to it. Start with the agent repository's [SESSIONS.md](https://github.com/xuro-langchain/rbc-credit-memo-agent/blob/main/docs/SESSIONS.md), and do not run the steps under [Set up](#set-up-for-the-platform-team-only).
+**In the evals series?** You only read this repository and propose evaluators to it. Start with the agent repository's [SESSIONS.md](https://github.com/xuro-langchain/rbc-credit-memo-agent/blob/main/docs/SESSIONS.md), and please do not run the steps under [Set up](#set-up-for-the-platform-team-only).
 
-Agent teams own their agents. The platform team owns this repository, and with it the rules every agent is held to. Nothing here depends on how an agent is built.
+Agent teams own their agents. We, the platform team, own this repository and the rules that we hold every agent to. Nothing here depends on how a team builds its agent.
 
 ## Concepts
 
-- **Registry**: the agents in certification, one file each under `agents/`. Each is also an [agent in LangSmith](https://docs.langchain.com/langsmith/agent-registry), with Staging and Production environments.
+- **Registry**: the agents in certification, with one file each under `agents/`. Each one is also an [agent in LangSmith](https://docs.langchain.com/langsmith/agent-registry), with Staging and Production environments.
 - **Risk tier**: 1, 2 or 3. Tier 1 agents make decisions about customers. The tier sets how strict the gate is.
-- **Policy**: [`policy/policy.yaml`](policy/policy.yaml). It lists the checks every agent must pass and the limits for each tier.
-- **Gate**: [`gate/certify.py`](gate/certify.py). It runs an agent over its certification dataset and applies the policy.
-- **Evidence record**: `evidence.json`, written by the gate on every run.
+- **Policy**: [`policy/policy.yaml`](policy/policy.yaml), which lists the checks every agent must pass and the limits for each tier.
+- **Gate**: [`gate/certify.py`](gate/certify.py), which runs an agent over its certification dataset and applies the policy.
+- **Evidence record**: `evidence.json`, which the gate writes on every run.
 
-The policy sorts failures into three kinds, because each calls for a different response:
+The policy sorts failures into three kinds, because each one calls for a different response:
 
 | Kind | What it is | What happens |
 |---|---|---|
 | Hard fail | A check with a fixed rule. | One failed run blocks the agent, at every tier. |
 | Soft fail | A check with a score. | The score must reach the tier's floor and must not fall below the certified baseline. |
-| Drift | A production score that falls below the certified score. | A recertification issue is opened. Nothing is blocked. |
+| Drift | A production score that falls below the certified score. | The drift check opens a recertification issue and blocks nothing. |
 
 ## Repository layout
 
@@ -47,9 +47,9 @@ The policy sorts failures into three kinds, because each calls for a different r
 
 ## How an agent is certified
 
-1. **Register it.** Add `agents/<name>.yaml` and run `register.py`. The script creates a LangSmith agent and its certification dataset, and tags each environment before it holds a trace. Production is tagged `Data_Classification=Sensitive`, so the access policy applies from the first trace.
-2. **Bind the evaluators.** Run `terraform apply`. Terraform binds the evaluators to the agent's dataset and to its Staging and Production environments. The agent's repository can't remove them.
-3. **Run the gate in CI.** The agent's repository calls the gate:
+1. First, we register the agent. Add `agents/<name>.yaml` and run `register.py`. The script creates a LangSmith agent and its certification dataset, and tags each environment before it holds a trace. It tags Production `Data_Classification=Sensitive`, so the access policy applies from the first trace.
+2. Next, we bind the evaluators. Run `terraform apply`, and Terraform binds the evaluators to the agent's dataset and to its Staging and Production environments. The agent's repository can't remove them.
+3. Now the agent's repository can call the gate from its CI:
 
    ```yaml
    jobs:
@@ -58,22 +58,22 @@ The policy sorts failures into three kinds, because each calls for a different r
        secrets: inherit
    ```
 
-   The gate runs the agent on every example in its certification dataset, waits for LangSmith to score every run, and applies the policy for the agent's tier. It then writes the evidence record: the decision, the policy version, the dataset version, each check with its score, and the runs that failed.
-4. **Watch production.** The same evaluators score production traffic, and `gate/drift.py` compares those scores with the certified baseline every night.
-5. **Send failures to a person.** An agent can list checks under `review` in its registration. `register.py` creates a review queue for the agent, and Terraform adds an [automation](https://docs.langchain.com/langsmith/rules) that puts each sampled production run that fails one of those checks in the queue.
+   The gate runs the agent on every example in its certification dataset, waits for LangSmith to score every run, and applies the policy for the agent's tier. It then writes the evidence record, which holds the decision, the policy version, the dataset version, each check with its score, and the runs that failed.
+4. We also watch production. The same evaluators score production traffic, and `gate/drift.py` compares those scores with the certified baseline every night.
+5. Finally, we can send failures to a person. An agent can list checks under `review` in its registration. `register.py` creates a review queue for the agent, and Terraform adds an [automation](https://docs.langchain.com/langsmith/rules) that puts each sampled production run that fails one of those checks in the queue.
 
 ### An agent that is certified on Harbor
 
-Some agents have no dataset of questions and answers. A coding agent is one: many patches are correct, so there's nothing to compare an answer with. Such an agent is certified on a [Harbor](https://docs.langchain.com/langsmith/harbor) suite instead.
+Some agents have no dataset of questions and answers. A coding agent is one of them, because many patches are correct, so there's nothing to compare an answer with. We certify an agent like this on a [Harbor](https://docs.langchain.com/langsmith/harbor) suite instead.
 
 - The agent's file in its repository has no `entrypoint`. Its registration lists the suite under `harbor`, the suite's dataset under `dataset`, and the verifier's checks under `hard_fail`.
-- The gate runs the suite, one time for each repetition its tier requires. Each trial runs in its own sandbox, and a verifier grades what the agent left behind.
-- Harbor records the job in LangSmith as an experiment: a trial is a run, and each of the verifier's checks is a feedback score. So the rest of the gate is unchanged. It reads the scores, applies the policy, keeps the fingerprint on the experiment, and writes the same evidence record.
-- The platform's standard evaluators are bound to that dataset too, so they score Harbor trials like any other run.
+- The gate runs the suite one time for each repetition that the agent's tier requires. Each trial runs in its own sandbox, and a verifier grades what the agent left behind.
+- Harbor records the job in LangSmith as an experiment, where a trial is a run and each of the verifier's checks is a feedback score. This means that the rest of the gate is unchanged. As before, it reads the scores, applies the policy, keeps the fingerprint on the experiment, and writes the same evidence record.
+- We bind the platform's standard evaluators to that dataset too, so they score Harbor trials like any other run.
 
-This kind of certification has a known limit. The gate runs the agent repository's own `harbor/run.sh`, and it trusts the verifiers under `harbor/tasks/`. So a pull request can change the grader that grades it. Protect `harbor/run.sh` and `harbor/tasks/` with a `CODEOWNERS` file, and review each change to them.
+This kind of certification has a known limit. The gate runs the agent repository's own `harbor/run.sh`, and it trusts the verifiers under `harbor/tasks/`, so a pull request can change the grader that grades it. You should protect `harbor/run.sh` and `harbor/tasks/` with a `CODEOWNERS` file, and review each change to them.
 
-`creditlib-maintainer` is certified this way. It shares a repository with `credit-memo`, so each registration says which paths are its own (`paths` or `ignores`), and a change to one agent doesn't re-certify the other.
+We certify `creditlib-maintainer` this way. It shares a repository with `credit-memo`, so each registration says which paths are its own (`paths` or `ignores`), and a change to one agent doesn't re-certify the other.
 
 ### When the gate does a full run
 
@@ -85,9 +85,9 @@ A full run costs model calls, so the gate only does one when the result could ch
 
 A certified build deploys to Staging at once. For a tier with `approval: true` in the policy, the build goes to Production only after a person approves it. Tier 1 is such a tier.
 
-1. **The gate records the state.** When the gate certifies a build on `main` for the first time, it writes `release` in the metadata of the build's experiment. The value is `awaiting approval` if the tier needs approval. If not, the value is `approved`, with `approved_by: policy`.
-2. **A person approves.** The agent registry app shows the build as awaiting approval, with a link to its evidence and an **Approve for Production** button. The button updates the experiment: `release: approved`, `approved_by` and `approved_at`.
-3. **CI deploys.** A Custom App can't call GitHub, so the agent's CI polls. Every 10 minutes it runs [`gate/release.py`](gate/release.py) through the `release` action. When the latest certified build is approved, CI deploys the commit that the gate certified, and then records `release: deployed` and `deployed_at`. So a deploy starts up to 10 minutes after the approval, or later if GitHub starts the scheduled run late.
+1. The gate records the state. When the gate certifies a build on `main` for the first time, it writes `release` in the metadata of the build's experiment. The value is `awaiting approval` if the tier needs approval. If the tier doesn't need approval, the value is `approved`, with `approved_by: policy`.
+2. A person then approves the build. The agent registry app shows the build as awaiting approval, with a link to its evidence and an **Approve for Production** button. The button updates the experiment with `release: approved`, `approved_by` and `approved_at`.
+3. CI deploys the build. A Custom App can't call GitHub, so the agent's CI polls. Every 10 minutes it runs [`gate/release.py`](gate/release.py) through the `release` action. When the latest certified build is approved, CI deploys the commit that the gate certified, and then records `release: deployed` and `deployed_at`. So a deploy starts up to 10 minutes after the approval, or later if GitHub starts the scheduled run late.
 
    ```yaml
    steps:
@@ -99,41 +99,41 @@ A certified build deploys to Staging at once. For a tier with `approval: true` i
        with: {deployed: "${{ steps.release.outputs.experiment }}"}
    ```
 
-Only the latest certified build can be deployed. If a newer build is certified before an older one is deployed, the older one stays where it is.
+CI can deploy only the latest certified build. If the gate certifies a newer build before CI deploys an older one, the older one stays where it is.
 
-**Who can approve.** LangSmith decides, not the app. The approval is an update to an experiment, and that update needs the `projects:update` permission. The Pantheon · Release Approver role has the permission. The Pantheon · Agent Owner role doesn't, so an owner can't approve their own agent's release. The app shows the button to each viewer, and shows LangSmith's refusal to a viewer who doesn't have the permission. The built-in Editor and Admin roles and the CI key also have the permission, so keep people on the Pantheon roles.
+LangSmith decides who can approve. The approval is an update to an experiment, and that update needs the `projects:update` permission. The Pantheon · Release Approver role has the permission. The Pantheon · Agent Owner role doesn't, so an owner can't approve their own agent's release. The app shows the button to each viewer, and shows LangSmith's refusal to a viewer who doesn't have the permission. The built-in Editor and Admin roles and the CI key also have the permission, so we recommend that you keep people on the Pantheon roles.
 
-**Where the record is.** The approval is on the experiment, next to the scores that were approved. The app writes the approver's email in `approved_by`. That value comes from the browser, so treat it as a label. LangSmith's [audit log](https://docs.langchain.com/langsmith/audit-logs) is the authority on who made the update, and when.
+We keep the approval record on the experiment, next to the scores that the approver approved. The app writes the approver's email in `approved_by`. That value comes from the browser, so you should treat it as a label. LangSmith's [audit log](https://docs.langchain.com/langsmith/audit-logs) is the authority on who made the update, and when.
 
 ## Alerts
 
-Each check of the gate that has a score in an agent's Production environment has a LangSmith [alert](https://docs.langchain.com/langsmith/alerts). [`terraform/alerts.tf`](terraform/alerts.tf) makes them from the policy and the registrations, with no extra setup.
+Each check of the gate that has a score in an agent's Production environment has a LangSmith [alert](https://docs.langchain.com/langsmith/alerts). [`terraform/alerts.tf`](terraform/alerts.tf) makes the alerts from the policy and the registrations, so you don't need any extra setup.
 
 - For a hard fail, an alert fires when the mean score over the window falls below 1.0 minus the policy's drift tolerance. The gate certifies a hard fail only at 1.0.
 - For a soft fail, an alert fires when the mean falls below the floor of the agent's tier, which is the lowest score that the gate accepts.
 - The window is `alerts.window_minutes` in the policy. LangSmith allows 1 to 60 minutes.
 - A check that only a Harbor verifier scores has no score in Production, so it has no alert.
 
-**Where an alert goes.** LangSmith keeps no record of an alert that fired. It calls the alert's webhook, and that is all. So each alert calls LangSmith's own API and adds a row to the alert log, the dataset `pantheon-alerts`. The row names the agent and the check, and its creation time is when the alert fired. The agent registry app shows the latest rows under **Alerts that LangSmith fired**.
+LangSmith keeps no record of an alert that fired, and only calls the alert's webhook. So we make each alert call LangSmith's own API and add a row to the alert log, which is the dataset `pantheon-alerts`. The row names the agent and the check, and its creation time is when the alert fired. The agent registry app shows the latest rows under **Alerts that LangSmith fired**.
 
-**The key.** The webhook sends a LangSmith key. Terraform makes a key for this purpose only, with the role Pantheon · Alert Writer, which can add rows to datasets and can read no trace. The key is in the Terraform state and in each alert's settings.
+The webhook sends a LangSmith key. Terraform makes a key for this purpose only, with the role Pantheon · Alert Writer, which can add rows to datasets and can read no trace. The key is in the Terraform state and in each alert's settings.
 
-**To see one fire.** Open the agent's Production project in LangSmith, select **Alerts**, open an alert, and send a test notification. Then load the agent registry app again.
+If you want to see an alert fire, open the agent's Production project in LangSmith, select **Alerts**, open an alert, and send a test notification. Then load the agent registry app again.
 
-**A second place.** To send each alert to a channel also, for example Slack, put the webhook URL in an environment variable and give Terraform the name of that variable:
+You can also send each alert to a second place, for example a Slack channel. To do this, put the webhook URL in an environment variable and give Terraform the name of that variable:
 
 ```bash
 export LANGSMITH_ALERTS_WEBHOOK_URL=<the webhook URL>
 export TF_VAR_alert_webhook_url_env=LANGSMITH_ALERTS_WEBHOOK_URL
 ```
 
-The agent registry app also works out its own alert: a check whose score over the last 7 days of Production is below its certified score by more than the tolerance. That one needs no alert rule.
+The agent registry app also works out its own alert, which is a check whose score over the last 7 days of Production is below its certified score by more than the tolerance. That one needs no alert rule.
 
-The nightly drift check and the alerts look at the same scores. The drift check compares 7 days with the certified baseline and opens an issue. An alert looks at minutes and notifies people. The agent registry app shows the alert next to each check that has one. LangSmith's API doesn't say if an alert is firing, so the app doesn't show that.
+The nightly drift check and the alerts look at the same scores. The drift check compares 7 days with the certified baseline and opens an issue, while an alert looks at minutes and notifies people. The agent registry app shows the alert next to each check that has one. LangSmith's API doesn't say if an alert is firing, so the app doesn't show that.
 
 ## Who sees what
 
-An agent's Production environment is tagged `Data_Classification=Sensitive`. Its other environments are tagged `Synthetic`.
+An agent's Production environment has the tag `Data_Classification=Sensitive`, and its other environments have the tag `Synthetic`.
 
 | Role | Runs, scores and feedback | Trace inputs and outputs |
 |---|---|---|
@@ -143,15 +143,15 @@ An agent's Production environment is tagged `Data_Classification=Sensitive`. Its
 | Pantheon · Trace Reviewer (JIT) | Yes | Yes, until the grant ends |
 | Pantheon · Compliance Reviewer | Only for traces in the quality-assurance sample | Only for traces in the quality-assurance sample |
 
-The first four roles differ by project: a tag on the environment decides what the role can read there. The Compliance Reviewer differs by trace. The application marks one request in four with the metadata `qa_sample = "true"` when the trace starts, and LangSmith doesn't let that value change afterwards. The role has no `runs:read` permission of its own, and one [access policy](https://docs.langchain.com/langsmith/abac) gives it back for traces that carry the mark. A reviewer who opens any other trace gets a 404.
+The first four roles differ by project, because a tag on the environment decides what the role can read there. The Compliance Reviewer differs by trace. The application marks one request in four with the metadata `qa_sample = "true"` when the trace starts, and LangSmith doesn't let that value change afterwards. The role has no `runs:read` permission of its own, and one [access policy](https://docs.langchain.com/langsmith/abac) gives it back for traces that carry the mark. A reviewer who opens any other trace gets a 404.
 
-The automation for the checks under `review` queues only traces from the sample, so a reviewer can open each of those. The automation for `review_each_run` has no such filter: it queues each production run. A Compliance Reviewer can't open the runs in that queue that are outside the sample, so give that queue to people who can read the agent's production traces.
+The automation for the checks under `review` queues only traces from the sample, so a reviewer can open each of those. The automation for `review_each_run` has no such filter, and it queues each production run. A Compliance Reviewer can't open the runs in that queue that are outside the sample, so you should give that queue to people who can read the agent's production traces.
 
 [`personas.yaml`](personas.yaml) assigns people to roles. In production, your identity provider does this.
 
 ## Set up, for the platform team only
 
-These steps make the workspace's roles, access policies, evaluator bindings and alerts. The platform team runs them one time for a workspace. If you work in a workspace that someone set up for you, do not run them: they change what each person in the workspace can see.
+These steps make the workspace's roles, access policies, evaluator bindings and alerts. We run them one time for a workspace. If you work in a workspace that someone set up for you, please do not run them, because they change what each person in the workspace can see.
 
 1. Copy the agent repository's `.env` file into this directory.
 2. Install the dependencies:
@@ -175,7 +175,7 @@ These steps make the workspace's roles, access policies, evaluator bindings and 
    ```
 
 
-   The LLM judges use Claude Sonnet 5.5 at Anthropic's endpoint. For the LLM Gateway or a different model, refer to [The judge model](#the-judge-model).
+   The LLM judges use Claude Sonnet 5.5 at Anthropic's endpoint. If you want the LLM Gateway or a different model, refer to [The judge model](#the-judge-model).
 
 5. Create the trace-level access policy:
 
@@ -183,11 +183,11 @@ These steps make the workspace's roles, access policies, evaluator bindings and 
    uv run --env-file .env python trace_access.py
    ```
 
-Terraform keeps its state in a local file. Add a state backend before you run it from CI.
+Terraform keeps its state in a local file, so you need to add a state backend before you run it from CI.
 
 ### The judge model
 
-Terraform puts one model key in a workspace secret and makes one model configuration. The LLM judges use them. These variables in [`terraform/models.tf`](terraform/models.tf) select the model:
+Terraform puts one model key in a workspace secret and makes one model configuration, and the LLM judges use both. You can select the model with these variables in [`terraform/models.tf`](terraform/models.tf):
 
 | Variable | What it is | Default |
 |---|---|---|
@@ -196,7 +196,7 @@ Terraform puts one model key in a workspace secret and makes one model configura
 | `judge_model_key` | The provider's API key, or an LLM Gateway key. The secret gets the provider's standard name: `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. | None. You must set it. |
 | `judge_model_base_url` | The endpoint. For the LLM Gateway, it is the gateway's endpoint for the provider: `https://gateway.smith.langchain.com/anthropic/`. | Empty: the provider's own endpoint. |
 
-To use the LLM Gateway:
+Here is how to use the LLM Gateway:
 
 ```bash
 export TF_VAR_judge_model_key=<your LLM Gateway key>
@@ -204,12 +204,12 @@ export TF_VAR_judge_model_base_url=https://gateway.smith.langchain.com/anthropic
 terraform apply
 ```
 
-A judge keeps the model that it was made with. After a change, make each judge again.
+A judge keeps the model that you made it with. So after you change the model, you need to make each judge again.
 
 ## What LangSmith doesn't do for you
 
-- There's no setting that makes an evaluator mandatory across an organization. This repository gets the same result with Terraform bindings, one shared gate and a required CI check.
-- There's no API that compares an experiment with a baseline. The gate records the certified experiment and compares against it.
-- Terraform can't create agents, datasets or review queues. `register.py` does. It can't create an access condition on run metadata either, so `trace_access.py` does.
+- There's no setting that makes an evaluator mandatory across an organization. We get the same result in this repository with Terraform bindings, one shared gate and a required CI check.
+- There's no API that compares an experiment with a baseline. So the gate records the certified experiment and compares against it.
+- Terraform can't create agents, datasets or review queues, so `register.py` creates them. Terraform can't create an access condition on run metadata either, so `trace_access.py` does that.
 
-To propose an evaluator, see [CONTRIBUTING.md](CONTRIBUTING.md).
+If you want to propose an evaluator, see [CONTRIBUTING.md](CONTRIBUTING.md).
