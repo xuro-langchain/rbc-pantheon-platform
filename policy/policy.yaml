@@ -41,3 +41,4 @@ cannot_affect_behaviour:
   - ".github/*"
   - ".gitignore"
   - ".env.example"
+  - "scripts/check_setup.py"   # Checks a person's setup. The agent does not use it.
