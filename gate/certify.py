@@ -52,6 +52,8 @@ from release import certified_marks
 # On a pull request, GITHUB_SHA is a temporary merge commit. The workflow puts the commit of the branch in GATE_COMMIT.
 FULL_COMMIT = os.environ.get("GATE_COMMIT") or os.environ.get("GITHUB_SHA", "local")
 COMMIT = FULL_COMMIT[:7]
+# On a pull request, GITHUB_REF_NAME is `<number>/merge`, and GITHUB_HEAD_REF is the name of the branch.
+BRANCH = os.environ.get("GITHUB_HEAD_REF") or os.environ.get("GITHUB_REF_NAME") or "local"
 
 
 @dataclass
@@ -111,8 +113,9 @@ def run_agent(client: Client, subject: Subject, print_: str) -> tuple[str, int]:
     experiment = evaluate(
         imported(agent["entrypoint"]), data=examples, evaluators=imported(agent["evaluators"]),
         num_repetitions=subject.tier["repetitions"], max_concurrency=8,
-        experiment_prefix=f"{agent['agent']}-{COMMIT}",
-        metadata={"git_sha": COMMIT, "git_ref": os.environ.get("GITHUB_REF_NAME", "local"),
+        # The branch is in the name, so that a person can tell the experiments of one dataset apart.
+        experiment_prefix=f"{agent['agent']}-{BRANCH.replace('/', '-')}-{COMMIT}",
+        metadata={"git_sha": COMMIT, "git_ref": BRANCH,
                   "pr": os.environ.get("PR_NUMBER", ""), "policy_version": subject.policy["version"],
                   "dataset_tag": agent["dataset_tag"], "tier": registered["tier"], "fingerprint": print_},
     )
