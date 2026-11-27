@@ -1,6 +1,6 @@
 # Certification policy. Owned by the platform team. An agent repo may add checks
 # of its own (soft_fail in agent.yaml); it can never drop or loosen these.
-version: 2026.11.1
+version: 2026.12.1
 
 # Hard fails: deterministic rule violations. One failing run blocks, at every tier.
 # These are the standard set, for every agent; an agent's registration adds its own.
