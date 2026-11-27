@@ -2,7 +2,7 @@
 
 A demo registry for the evals series. It holds the rules that each agent has to pass before it goes to production, and the code that checks those rules on each change. The series uses it with the two demo agents in [rbc-agents](https://github.com/xuro-langchain/rbc-agents).
 
-The course starts with [Session 0](https://github.com/xuro-langchain/rbc-agents/blob/main/SESSION_0_setup.md) in the agent repository. RBC reads this repository and proposes evaluators to it. The steps under [Set up](#set-up-for-the-platform-team-only) change the shared workspace, so only LangChain runs them.
+This repository is one of three for the series. The [course repository](https://github.com/xuro-langchain/rbc-evals) has the outline and a page for each session, and this repository is cloned into it. The course starts with [Session 0](https://github.com/xuro-langchain/rbc-evals/blob/main/SESSION_0_setup.md). RBC reads this repository and proposes evaluators to it. The steps under [Set up](#set-up-for-the-platform-team-only) change the shared workspace, so only LangChain runs them.
 
 1. [What the platform does](#1-what-the-platform-does)
 2. [Concepts](#2-concepts)
@@ -49,11 +49,11 @@ The policy sorts failures into three kinds, because each one calls for a differe
 
 | Session | Page | Content |
 |---|---|---|
-| 2 | [SESSION_2_proposing_an_evaluator.md](SESSION_2_proposing_an_evaluator.md) | RBC writes a code evaluator, tries it on real runs, and proposes it by pull request |
-| 3 | [SESSION_3_cicd_and_enterprise_readiness.md](SESSION_3_cicd_and_enterprise_readiness.md) | LangChain covers the policy, the gate in CI, access and approval |
-| 6 | [SESSION_6_automations.md](SESSION_6_automations.md) | LangChain covers what runs without a person |
+| 2 | [Session 2](https://github.com/xuro-langchain/rbc-evals/blob/main/SESSION_2_evaluator_workshop.md) | RBC writes a code evaluator, tries it on real runs, and proposes it by pull request |
+| 3 | [Session 3](https://github.com/xuro-langchain/rbc-evals/blob/main/SESSION_3_results_readiness_cicd.md) | LangChain covers the policy, the gate in CI, access and approval |
+| 6 | [Session 6](https://github.com/xuro-langchain/rbc-evals/blob/main/SESSION_6_results_automations_engine.md) | LangChain covers what runs without a person |
 
-Setup for both repositories is in the agent repository's [Session 0](https://github.com/xuro-langchain/rbc-agents/blob/main/SESSION_0_setup.md).
+Setup for both repositories is in [Session 0](https://github.com/xuro-langchain/rbc-evals/blob/main/SESSION_0_setup.md).
 
 ---
 
