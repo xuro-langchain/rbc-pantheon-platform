@@ -20,3 +20,9 @@ variable "langsmith_api_url" {
   type        = string
   default     = "https://api.smith.langchain.com"
 }
+
+variable "name_suffix" {
+  description = "Added to the name of each role and of the access policy. Roles belong to the organization, so a second setup in the same organization needs its own names, for example \" (team B)\"."
+  type        = string
+  default     = ""
+}

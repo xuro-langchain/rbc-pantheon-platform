@@ -13,9 +13,12 @@ this policy moves to terraform/access.tf.
 You can run the script again safely. Run it again after Terraform replaces the role:
 the new role has a new ID, and the script attaches the policy to it.
 """
+import os
+
 from langsmith import Client
 
-ROLE = "Pantheon · Compliance Reviewer"
+# A second setup in the same organization names its roles with a suffix (ROLE_SUFFIX in .env).
+ROLE = "Pantheon · Compliance Reviewer" + os.environ.get("ROLE_SUFFIX", "")
 POLICY = {
     "name": "Read the quality-assurance sample",
     "description": "Reviewers read a trace only if its root run has the metadata qa_sample = \"true\".",

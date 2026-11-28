@@ -33,43 +33,43 @@ locals {
 
 # An alert writes one row to the alert log, which is a dataset. Its key can do that and nothing else.
 resource "langsmith_workspace_role" "alert_writer" {
-  display_name = "Pantheon · Alert Writer"
+  display_name = "Pantheon · Alert Writer${var.name_suffix}"
   description  = "For the key that LangSmith alerts use. Adds rows to datasets. Reads no traces."
   permissions  = ["datasets:read", "datasets:update"]
 }
 
 resource "langsmith_workspace_role" "agent_owner" {
-  display_name = "Pantheon · Agent Owner"
+  display_name = "Pantheon · Agent Owner${var.name_suffix}"
   description  = "Builds and operates an agent. Reads its traces in full. Cannot approve a release."
   permissions  = local.owner
 }
 
 resource "langsmith_workspace_role" "evaluator" {
-  display_name = "Pantheon · Evaluator"
+  display_name = "Pantheon · Evaluator${var.name_suffix}"
   description  = "Certifies agents. Sees runs, scores and feedback; not the content of sensitive traces."
   permissions  = local.certifier
 }
 
 resource "langsmith_workspace_role" "trace_reviewer" {
-  display_name = "Pantheon · Trace Reviewer (JIT)"
+  display_name = "Pantheon · Trace Reviewer (JIT)${var.name_suffix}"
   description  = "An evaluator cleared, for a limited time, to read sensitive trace content."
   permissions  = local.certifier
 }
 
 resource "langsmith_workspace_role" "compliance_reviewer" {
-  display_name = "Pantheon · Compliance Reviewer"
+  display_name = "Pantheon · Compliance Reviewer${var.name_suffix}"
   description  = "Reviews flagged production runs. Reads only the traces in the quality-assurance sample."
   permissions  = local.reviewer
 }
 
 resource "langsmith_workspace_role" "release_approver" {
-  display_name = "Pantheon · Release Approver"
+  display_name = "Pantheon · Release Approver${var.name_suffix}"
   description  = "Approves a certified build for Production. Sees runs, scores and feedback; not the content of sensitive traces."
   permissions  = local.approver
 }
 
 resource "langsmith_access_policy" "hide_sensitive_payloads" {
-  name        = "Hide sensitive trace content"
+  name        = "Hide sensitive trace content${var.name_suffix}"
   description = "Inputs and outputs of runs in Sensitive projects are hidden. Runs, metadata and feedback stay visible."
   effect      = "deny"
   condition_groups = [for permission in ["runs:read-inputs", "runs:read-outputs"] : {
