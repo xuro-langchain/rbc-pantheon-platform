@@ -66,7 +66,7 @@ export function App({ metadata }: { data: unknown; metadata?: RenderMetadata }) 
           <div className="grid grid-cols-4 gap-space-4">
             <Summary label="Registered" value={entries.length} />
             <Summary label="Certified" value={certified} />
-            <Summary label="Latest change blocked" value={blocked} />
+            <Summary label="Latest gate result: blocked" value={blocked} />
             <Summary label="Agents with an alert" value={drifting} />
           </div>
           <Notifications entries={entries} fired={fired} />
@@ -175,7 +175,7 @@ function status(certification: Certification | null): string {
   const certified = `commit ${commit}, certified on ${day(at)} under policy ${policy}`;
   switch (release?.state) {
     case 'awaiting approval':
-      return `Certified, awaiting approval for Production: ${certified}.`;
+      return `Ready to approve for Production: ${certified}.`;
     case 'approved':
       return `Approved for Production by ${release.approvedBy} on ${day(release.approvedAt)}, waiting for the agent's CI to deploy it: ${certified}.`;
     case 'deployed':
@@ -200,6 +200,8 @@ function AgentCard(props: { entry: Entry; workspaceId?: string; onApproved: () =
   const evidence =
     base && certification && `${base}/datasets/${agent.datasetId}/compare?selectedSessions=${certification.experimentId}`;
   const awaiting = certification?.release?.state === 'awaiting approval';
+  // Production is behind when the certified build is not the one that is deployed. Its scores are then the older build's.
+  const behind = Boolean(deployed && certification && deployed.experimentId !== certification.experimentId);
 
   return (
     <Card intent="plain" className="flex flex-col gap-space-4 border border-default">
@@ -217,13 +219,14 @@ function AgentCard(props: { entry: Entry; workspaceId?: string; onApproved: () =
           </Badge>
         )}
         {blocked && (
-          <Badge color="error" size="sm">
-            Latest change blocked
+          // A blocked pull request says nothing about the certified build, so it must not read as a stop sign.
+          <Badge color={blocked.branch === 'main' ? 'error' : 'plain'} size="sm">
+            {blocked.branch === 'main' ? 'main is blocked' : 'A pull request is blocked'}
           </Badge>
         )}
         {drift.length > 0 && (
           <Badge color="warning" size="sm">
-            Recertify: production drift
+            {behind ? 'Production runs an older build' : 'Recertify: production drift'}
           </Badge>
         )}
       </div>
@@ -234,15 +237,17 @@ function AgentCard(props: { entry: Entry; workspaceId?: string; onApproved: () =
         </Text>
         {deployed && deployed.experimentId !== certification?.experimentId && (
           <Text variant="sm" color="secondary">
-            {`Production runs commit ${deployed.commit}, deployed on ${day(deployed.release?.deployedAt)}.`}
+            {`Production still runs the older build, commit ${deployed.commit}, deployed on ${day(deployed.release?.deployedAt)}. The scores below under "In production" are that build's.`}
           </Text>
         )}
         {latest && (blocked || !certification) && (
           <Text variant="sm" color="secondary">
             {latest.passed
               ? `The latest build to reach the gate, ${build(latest.commit)}, passed on ${day(latest.at)}. It is not merged.`
-              : `The gate blocked ${build(latest.commit)} on ${day(latest.at)}` +
-                (latest.blockedBy.length > 0 ? `: ${latest.blockedBy.join(', ')} did not pass.` : '.')}
+              : `${latest.branch === 'main' ? 'The gate blocked main' : `Separately, the gate blocked the pull request ${latest.branch}`}, ` +
+                `${build(latest.commit?.slice(0, 7))}, on ${day(latest.at)}` +
+                (latest.blockedBy.length > 0 ? `: ${latest.blockedBy.join(', ')} did not pass.` : '.') +
+                (latest.branch === 'main' || !certification ? '' : ' This does not affect the certified build.')}
           </Text>
         )}
         <Text variant="xs" color="tertiary">

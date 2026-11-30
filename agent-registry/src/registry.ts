@@ -34,7 +34,8 @@ export type Certification = {
 };
 
 // The gate's latest decision. It can be newer than the certification: a blocked attempt, for example.
-export type Attempt = { experimentId: string; at: string; commit: string; passed: boolean; blockedBy: string[] };
+// `branch` is where the build came from: main, or the branch of a pull request.
+export type Attempt = { experimentId: string; at: string; commit: string; branch: string; passed: boolean; blockedBy: string[] };
 
 // An alert on a feedback score of the Production environment. LangSmith's API gives the rule, not whether it fires.
 export type Alert = { operator: 'lt' | 'lte' | 'gt' | 'gte'; threshold: number; windowMinutes: number };
@@ -136,6 +137,7 @@ async function gateDecisions(agent: Agent): Promise<Pick<Entry, 'certification' 
           experimentId: gated.id,
           at: gated.start_time,
           commit: marks(gated).git_sha,
+          branch: marks(gated).git_ref ?? 'main',
           passed: marks(gated).gate === 'passed',
           blockedBy: JSON.parse(marks(gated).blocked_by ?? '[]'),
         }
