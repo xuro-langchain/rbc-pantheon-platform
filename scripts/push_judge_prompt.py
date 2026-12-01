@@ -3,7 +3,7 @@
 
 Terraform calls this through an `external` data source. It reads one JSON object from stdin:
 
-    {"handle": "baseline-judge-fair-lending", "file": "../judges/standard/fair_lending.json", "model": "<model as JSON>"}
+    {"handle": "pantheon-judge-fair-lending", "file": "../judges/standard/fair_lending.json", "model": "<model as JSON>"}
 
 and prints {"commit": "<hash>"}. The LangSmith Terraform provider has no resource for a prompt, so this script is
 the part that Terraform cannot do itself. It pushes only when the prompt in the hub differs from the file, so a
@@ -60,7 +60,7 @@ def main() -> None:
     status, latest = call("GET", f"/commits/-/{handle}/latest?include_model=true")
     if status == 404:
         status, made = call("POST", "/repos/", {"repo_handle": handle, "is_public": False,
-                                                "description": f"Baseline judge {key}. Managed by Terraform."})
+                                                "description": f"Pantheon judge {key}. Managed by Terraform."})
         if status >= 300:
             sys.exit(f"Could not create the prompt {handle}: {status} {made}")
         latest = {}

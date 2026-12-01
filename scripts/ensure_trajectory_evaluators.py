@@ -11,9 +11,9 @@ thread, and the provider has no setting for that, so this script creates each on
     trajectory/library/<key>.py    an agent gets it if its registration lists <key> under hard_fail or soft_fail
 
 Each file has a function `evaluate(ctx)` that returns {<key>: score}. The script owns the rules whose names start
-with "<prefix> trajectory: ". It updates those in place, and deletes one when its file or its agent is gone.
+with "pantheon trajectory: ". It updates those in place, and deletes one when its file or its agent is gone.
 
-It reads REGISTRY_FILE, TRAJECTORY_DIR and NAME_PREFIX, and the LangSmith settings LANGSMITH_API_KEY,
+It reads REGISTRY_FILE and TRAJECTORY_DIR, and the LangSmith settings LANGSMITH_API_KEY,
 LANGSMITH_WORKSPACE_ID and LANGSMITH_ENDPOINT.
 """
 import json
@@ -27,7 +27,7 @@ import urllib.request
 API = os.environ.get("LANGSMITH_ENDPOINT", "https://api.smith.langchain.com").rstrip("/")
 HEADERS = {"x-api-key": os.environ["LANGSMITH_API_KEY"], "X-Tenant-Id": os.environ["LANGSMITH_WORKSPACE_ID"],
            "Content-Type": "application/json"}
-PREFIX = os.environ.get("NAME_PREFIX", "baseline") + " trajectory: "
+PREFIX = "pantheon trajectory: "
 TARGETS = {"staging": "staging_project_id", "production": "production_project_id"}
 
 
@@ -55,7 +55,10 @@ def wanted(agents: dict, folder: pathlib.Path) -> dict:
 
 
 def main() -> None:
-    agents = json.loads(pathlib.Path(os.environ.get("REGISTRY_FILE", "registry.lock.json")).read_text())
+    registry = pathlib.Path(os.environ.get("REGISTRY_FILE", "registry.lock.json"))
+    if not registry.exists():   # Nothing is registered, so no rule of ours is left to find.
+        return
+    agents = json.loads(registry.read_text())
     rules = {} if "--remove" in sys.argv else wanted(agents, pathlib.Path(os.environ.get("TRAJECTORY_DIR", "trajectory")))
     projects = {entry[field] for entry in agents.values() for field in TARGETS.values()}
     existing = {}

@@ -12,10 +12,10 @@ the REST API (POST /api/v1/runs/rules/decision-models):
                                            under hard_fail or soft_fail
 
 A file has a prompt, a variable mapping and questions. Each question's key is a feedback key. The script owns the
-rules whose names start with "<prefix> decision model: ". It replaces a rule when its file changed, and deletes one
+rules whose names start with "pantheon decision model: ". It replaces a rule when its file changed, and deletes one
 when its file or its agent is gone. The rule's name ends with a hash of its settings, which is how a change is seen.
 
-It reads REGISTRY_FILE, DECISION_MODELS_DIR and NAME_PREFIX, the model settings DECISION_MODEL_PROVIDER,
+It reads REGISTRY_FILE and DECISION_MODELS_DIR, the model settings DECISION_MODEL_PROVIDER,
 DECISION_MODEL_NAME and DECISION_MODEL_BASE_URL, and the LangSmith settings LANGSMITH_API_KEY,
 LANGSMITH_WORKSPACE_ID and LANGSMITH_ENDPOINT. The model's key is a workspace secret: OPENAI_API_KEY for
 openai_decisions, TYPESAFE_API_KEY for typesafe.
@@ -32,7 +32,7 @@ import urllib.request
 API = os.environ.get("LANGSMITH_ENDPOINT", "https://api.smith.langchain.com").rstrip("/")
 HEADERS = {"x-api-key": os.environ["LANGSMITH_API_KEY"], "X-Tenant-Id": os.environ["LANGSMITH_WORKSPACE_ID"],
            "Content-Type": "application/json"}
-PREFIX = os.environ.get("NAME_PREFIX", "baseline") + " decision model: "
+PREFIX = "pantheon decision model: "
 TARGETS = {"staging": "staging_project_id", "production": "production_project_id", "dataset": "dataset_id"}
 MODEL = {name: os.environ[variable] for name, variable in
          {"provider": "DECISION_MODEL_PROVIDER", "model": "DECISION_MODEL_NAME", "base_url": "DECISION_MODEL_BASE_URL"}.items()
@@ -81,7 +81,10 @@ def wanted(agents: dict, folder: pathlib.Path) -> dict:
 
 
 def main() -> None:
-    agents = json.loads(pathlib.Path(os.environ.get("REGISTRY_FILE", "registry.lock.json")).read_text())
+    registry = pathlib.Path(os.environ.get("REGISTRY_FILE", "registry.lock.json"))
+    if not registry.exists():   # Nothing is registered, so no rule of ours is left to find.
+        return
+    agents = json.loads(registry.read_text())
     folder = pathlib.Path(os.environ.get("DECISION_MODELS_DIR", "decision-models"))
     rules = {} if "--remove" in sys.argv else wanted(agents, folder)
     existing = {}

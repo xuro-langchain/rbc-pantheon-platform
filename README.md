@@ -240,6 +240,8 @@ If you want to propose an evaluator, see [CONTRIBUTING.md](CONTRIBUTING.md).
 | `policy/policy.yaml` | The policy. |
 | `evaluators/standard/` | Evaluators that score every agent. |
 | `evaluators/library/` | Evaluators for one kind of agent. An agent opts in from its registration file. |
+| `judges/`, `trajectory/`, `decision-models/` | LLM judges, trajectory evaluators and decision model evaluators as files, with the same `standard/` and `library/` folders. [`judges/README.md`](judges/README.md) explains them. |
+| `scripts/` | The scripts that Terraform runs for what the provider has no resource for: a judge's prompt, trajectory evaluators and decision model evaluators. |
 | `evaluators/proposed/` | Evaluators a team has proposed by pull request. |
 | `try_evaluator.py` | Tries a proposed evaluator on real runs. It writes nothing to LangSmith. |
 | `terraform/` | Roles, the access policy, role assignments, evaluator bindings, review automations, alerts, the judge model and the CI key. |

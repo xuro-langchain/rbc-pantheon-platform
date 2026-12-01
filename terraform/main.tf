@@ -5,6 +5,7 @@
 terraform {
   required_providers {
     langsmith = { source = "langchain-ai/langsmith", version = "~> 0.0.20" }
+    external  = { source = "hashicorp/external", version = "~> 2.3" } # Runs the script that pushes a judge's prompt.
   }
 }
 
