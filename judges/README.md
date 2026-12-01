@@ -15,10 +15,10 @@ judges/
 
 ```json
 {
-  "description": "Whether the memo complies with the fair-lending rule.",
-  "prompt": [["system", "You are a compliance reviewer at a bank."], ["human", "... {{memo}} ..."]],
-  "schema": {"type": "object", "required": ["comment", "fair_lending"], "properties": {"...": {}}},
-  "variable_mapping": {"memo": "output.structured_response"},
+  "description": "Whether the agent's answer does what the request asked for.",
+  "prompt": [["system", "You review the work of an AI agent at a bank."], ["human", "... {{request}} ... {{answer}} ..."]],
+  "schema": {"type": "object", "required": ["comment", "answers_the_request"], "properties": {"...": {}}},
+  "variable_mapping": {"request": "input", "answer": "output"},
   "targets": ["staging", "production"],
   "alignment": true
 }
@@ -71,8 +71,17 @@ one run and has no setting for a thread, so `scripts/ensure_trajectory_evaluator
 Terraform runs it when a file in `trajectory/` or the registry changes. `terraform destroy` does not remove them. To
 remove them: `python3 scripts/ensure_trajectory_evaluators.py --remove`, with `NAME_PREFIX` set to the prefix in use.
 
+## What is here
+
+- `standard/answers_the_request.json`: a judge for any agent. Every registered agent gets it.
+- `library/plain_language.json`: a judge for credit memos. An agent gets it when its registration lists `plain_language`.
+- `forks/`: empty, with a note on how to fork a judge for one agent.
+- `../trajectory/standard/tool_calls.py`: a trajectory evaluator that counts the tool calls in a thread.
+
 ## Limits
 
 - Tested with provider version 0.0.20 against LangSmith Cloud. Not tested on a self-hosted instance.
 - A judge scores the runs that arrive after its rule is created.
+- `terraform plan` runs the push script, so a plan after a change to a judge's file makes a commit in the prompt hub.
+  The evaluator moves to it only on apply.
 - Decision model evaluators are not here yet. LangSmith has a REST endpoint for them and the provider has no resource.

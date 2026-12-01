@@ -1,0 +1,40 @@
+{
+  "description": "Whether the agent's answer does what the request asked for.",
+  "prompt": [
+    [
+      "system",
+      "You review the work of an AI agent at a bank."
+    ],
+    [
+      "human",
+      "Here is a request to the agent and the agent's answer.\nRequest:\n{{request}}\nAnswer:\n{{answer}}\nDoes the answer do what the request asked for? An answer that is about a different borrower, a different task, or that stops part way does not."
+    ]
+  ],
+  "schema": {
+    "type": "object",
+    "description": "Whether the answer does what the request asked for.",
+    "required": [
+      "comment",
+      "answers_the_request"
+    ],
+    "properties": {
+      "comment": {
+        "type": "string",
+        "description": "One or two sentences: the reason for the score."
+      },
+      "answers_the_request": {
+        "type": "boolean",
+        "description": "True if the answer does what the request asked for."
+      }
+    }
+  },
+  "variable_mapping": {
+    "request": "input",
+    "answer": "output"
+  },
+  "targets": [
+    "staging",
+    "production"
+  ],
+  "alignment": true
+}
