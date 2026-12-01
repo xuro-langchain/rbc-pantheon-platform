@@ -44,7 +44,10 @@ def manifest(judge: dict, key: str, model: dict) -> dict:
                 for role, text in judge["prompt"]]
     prompt = {"lc": 1, "type": "constructor", "name": "StructuredPrompt",
               "id": ["langchain_core", "prompts", "structured", "StructuredPrompt"],
-              "kwargs": {"input_variables": variables, "messages": messages, "schema_": {**judge["schema"], "title": key}}}
+              # The verdict comes back as JSON that follows the schema. The default is a forced tool call, and Anthropic
+              # refuses a forced tool call on the turns where the model decides to think first, so some runs got no score.
+              "kwargs": {"input_variables": variables, "messages": messages, "schema_": {**judge["schema"], "title": key},
+                         "structured_output_kwargs": {"method": "json_schema"}}}
     return {"lc": 1, "type": "constructor", "id": ["langchain", "schema", "runnable", "RunnableSequence"],
             "kwargs": {"first": prompt, "last": model}}
 
