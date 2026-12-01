@@ -55,6 +55,22 @@ rules, so it can be applied or destroyed without changing anything that `terrafo
 - **A fork is its own evaluator.** A file in `forks/<agent>/` makes a second evaluator with its own prompt, and that
   agent's rules use it in place of the shared one.
 
+## Trajectory evaluators
+
+A trajectory evaluator scores a whole thread: each message, tool call and tool result. They are in `trajectory/`,
+next to this folder, and the same `terraform apply` creates them.
+
+```
+trajectory/
+├── standard/<key>.py   every registered agent gets it
+└── library/<key>.py    an agent gets it if its registration lists <key> under hard_fail or soft_fail
+```
+
+Each file has a function `evaluate(ctx)` that returns `{<key>: score}`. The Terraform provider's code evaluator scores
+one run and has no setting for a thread, so `scripts/ensure_trajectory_evaluators.py` creates these with the REST API.
+Terraform runs it when a file in `trajectory/` or the registry changes. `terraform destroy` does not remove them. To
+remove them: `python3 scripts/ensure_trajectory_evaluators.py --remove`, with `NAME_PREFIX` set to the prefix in use.
+
 ## Limits
 
 - Tested with provider version 0.0.20 against LangSmith Cloud. Not tested on a self-hosted instance.
