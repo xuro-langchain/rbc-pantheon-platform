@@ -268,7 +268,7 @@ function AgentCard(props: { entry: Entry; workspaceId?: string; onApproved: () =
           title="Certification checks"
           note={
             certification
-              ? 'The gate scores these before a build is certified. Production is then held to the certified score.'
+              ? 'The gate scores these before a build is certified. A check fails in Production when it is more than 5 points below its certified score.'
               : 'No build is certified. These are the scores of the latest build that reached the gate. Red is a check that blocked it.'
           }
           headings={
@@ -462,7 +462,7 @@ function CheckRow(props: {
         <td className="py-space-2 text-right">
           {failing ? (
             <Badge color="error" size="sm">
-              Fail: below the certified score
+              Fail
             </Badge>
           ) : live ? (
             <Badge color="success" size="sm">
