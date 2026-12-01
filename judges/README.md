@@ -71,12 +71,49 @@ one run and has no setting for a thread, so `scripts/ensure_trajectory_evaluator
 Terraform runs it when a file in `trajectory/` or the registry changes. `terraform destroy` does not remove them. To
 remove them: `python3 scripts/ensure_trajectory_evaluators.py --remove`, with `NAME_PREFIX` set to the prefix in use.
 
+## Decision model evaluators
+
+A decision model evaluator asks a decision model typed questions about a run, and each answer is its own feedback
+key. They are in `decision-models/`, next to this folder, and the same `terraform apply` creates them.
+
+```
+decision-models/
+├── standard/<name>.json   every registered agent gets it
+└── library/<name>.json    an agent gets it if its registration lists one of its questions under hard_fail or soft_fail
+```
+
+```json
+{
+  "prompt": [["human", "Request to the agent:\n{{request}}\nThe agent's answer:\n{{answer}}"]],
+  "variable_mapping": {"request": "input", "answer": "output"},
+  "questions": {
+    "answer_is_complete": {"type": "noul", "instructions": "Does the answer finish the task in the request?"},
+    "request_type": {"type": "choice", "instructions": "What kind of request is this?", "options": ["question", "task", "other"]}
+  },
+  "targets": ["staging", "production"]
+}
+```
+
+- A question's type is `noul` (yes or no, scored 0 to 1), `choice` (one of the options) or `score` (one of the `levels`).
+- `targets` is any of `staging`, `production` and `dataset`.
+- The model comes from the variables `decision_model_provider` (`openai_decisions`, `typesafe` or
+  `typesafe_compatible`), `decision_model_name` and `decision_model_base_url`. The model's key is the workspace
+  secret `OPENAI_API_KEY` or `TYPESAFE_API_KEY`. Set `decision_model_base_url` for a compatible endpoint, such as a
+  self-hosted model.
+
+The Terraform provider has no resource for these, so `scripts/ensure_decision_model_evaluators.py` creates them with
+the REST API. Terraform runs it when a file in `decision-models/`, the registry or a model variable changes. A rule's
+name ends with a hash of its settings, and a rule whose settings changed is deleted and created again.
+`terraform destroy` does not remove them. To remove them:
+`python3 scripts/ensure_decision_model_evaluators.py --remove`, with `NAME_PREFIX` set to the prefix in use.
+
 ## What is here
 
 - `standard/answers_the_request.json`: a judge for any agent. Every registered agent gets it.
 - `library/plain_language.json`: a judge for credit memos. An agent gets it when its registration lists `plain_language`.
 - `forks/`: empty, with a note on how to fork a judge for one agent.
 - `../trajectory/standard/tool_calls.py`: a trajectory evaluator that counts the tool calls in a thread.
+- `../decision-models/standard/request_check.json`: a decision model evaluator with two questions, for any agent.
 
 ## Limits
 
@@ -84,4 +121,6 @@ remove them: `python3 scripts/ensure_trajectory_evaluators.py --remove`, with `N
 - A judge scores the runs that arrive after its rule is created.
 - `terraform plan` runs the push script, so a plan after a change to a judge's file makes a commit in the prompt hub.
   The evaluator moves to it only on apply.
-- Decision model evaluators are not here yet. LangSmith has a REST endpoint for them and the provider has no resource.
+- Decision model evaluators have been created, replaced and removed through Terraform, and have not scored a run yet.
+  The test workspace had no `OPENAI_API_KEY` or `TYPESAFE_API_KEY` secret.
+- LangSmith does not offer decision model evaluators on BYOC.

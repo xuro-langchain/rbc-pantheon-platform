@@ -1,0 +1,19 @@
+{
+  "description": "Quick checks on every answer: whether it is complete, and what kind of request it was.",
+  "prompt": [["human", "Request to the agent:\n{{request}}\nThe agent's answer:\n{{answer}}"]],
+  "variable_mapping": {"request": "input", "answer": "output"},
+  "questions": {
+    "answer_is_complete": {
+      "type": "noul",
+      "instructions": "Does the answer finish the task in the request?",
+      "yes": "The answer covers everything the request asked for.",
+      "no": "The answer stops part way, or leaves out something the request asked for."
+    },
+    "request_type": {
+      "type": "choice",
+      "instructions": "What kind of request is this?",
+      "options": {"question": "Asks for information.", "task": "Asks the agent to produce or change something.", "other": "Neither."}
+    }
+  },
+  "targets": ["staging", "production"]
+}
