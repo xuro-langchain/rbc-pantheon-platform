@@ -49,9 +49,10 @@ resource "terraform_data" "decision_model" {
     environment = { REGISTRY_FILE = self.input.registry, DECISION_MODELS_DIR = self.input.dir, WORKSPACES = self.input.workspaces, DECISION_MODEL_PROVIDER = self.input.provider, DECISION_MODEL_NAME = self.input.model, DECISION_MODEL_BASE_URL = self.input.base_url }
   }
   provisioner "local-exec" {
-    when        = destroy
-    on_failure  = continue
+    when       = destroy
+    on_failure = continue
+    # A resource from before workspaces.yaml has no list of workspaces in its values.
     command     = "python3 ${self.input.script} --remove"
-    environment = { REGISTRY_FILE = self.input.registry, DECISION_MODELS_DIR = self.input.dir, WORKSPACES = self.input.workspaces }
+    environment = { REGISTRY_FILE = self.input.registry, DECISION_MODELS_DIR = self.input.dir, WORKSPACES = lookup(self.input, "workspaces", "{}") }
   }
 }

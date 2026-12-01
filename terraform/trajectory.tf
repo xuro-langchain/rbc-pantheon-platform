@@ -28,9 +28,10 @@ resource "terraform_data" "trajectory" {
     environment = { REGISTRY_FILE = self.input.registry, TRAJECTORY_DIR = self.input.dir, WORKSPACES = self.input.workspaces }
   }
   provisioner "local-exec" {
-    when        = destroy
-    on_failure  = continue
+    when       = destroy
+    on_failure = continue
+    # A resource from before workspaces.yaml has no list of workspaces in its values.
     command     = "python3 ${self.input.script} --remove"
-    environment = { REGISTRY_FILE = self.input.registry, TRAJECTORY_DIR = self.input.dir, WORKSPACES = self.input.workspaces }
+    environment = { REGISTRY_FILE = self.input.registry, TRAJECTORY_DIR = self.input.dir, WORKSPACES = lookup(self.input, "workspaces", "{}") }
   }
 }
