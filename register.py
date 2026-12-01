@@ -28,7 +28,6 @@ You can run the script again safely. It does not make a resource twice.
 """
 from __future__ import annotations
 
-import datetime
 import json
 import pathlib
 import uuid
@@ -101,7 +100,11 @@ class Registrar:
         extra = sorted(present - wanted.keys())
         if extra:
             self.client.delete_examples(example_ids=extra)
-        self.client.update_dataset_tag(dataset_id=dataset_id, as_of=datetime.datetime.now(datetime.timezone.utc), tag=tag)
+        # A tag goes on a version that LangSmith has, so it takes the time of the newest one. This machine's clock can
+        # be behind that time, and a tag at an earlier time would name no version.
+        newest = next(iter(self.client.list_dataset_versions(dataset_id=dataset_id)), None)
+        if newest is not None:
+            self.client.update_dataset_tag(dataset_id=dataset_id, as_of=newest.as_of, tag=tag)
 
     def review_queue(self, agent: dict) -> str | None:
         """The queue where people review this agent's production runs. A reviewer gives a verdict for each check.

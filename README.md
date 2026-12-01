@@ -192,7 +192,9 @@ Still for the home workspace only: role assignments from `personas.yaml`, the re
 that a team made in the UI (the variable `judges`). The roles and the access policy belong to the organization, so
 they apply in every workspace.
 
-We have planned this configuration with a second workspace, and we have not applied it to one yet.
+We tested this with one agent in a second workspace on LangSmith Cloud: its registration, a dataset from a file with its version tag, a code evaluator and an LLM judge that scored runs there, and trajectory rules. The home workspace got none of them. Decision model evaluators, alerts and review rules in a second workspace are not tested.
+
+An application in another workspace sends its traces with that workspace's ID in `LANGSMITH_WORKSPACE_ID`.
 
 ## The dataset version
 

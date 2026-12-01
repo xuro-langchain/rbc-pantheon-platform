@@ -53,7 +53,11 @@ class FakeClient:
         for id_ in example_ids:
             del self.examples[id_]
 
+    def list_dataset_versions(self, dataset_id):
+        return [type("Version", (), {"as_of": "newest"})()]
+
     def update_dataset_tag(self, dataset_id, as_of, tag):
+        assert as_of == "newest"
         self.tags.append(tag)
 
 
