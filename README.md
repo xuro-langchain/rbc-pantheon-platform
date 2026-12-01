@@ -163,7 +163,15 @@ The first four roles differ by project, because a tag on the environment decides
 
 The automation for the checks under `review` queues only traces from the sample, so a reviewer can open each of those. The automation for `review_each_run` has no such filter, and it queues each production run. A Compliance Reviewer can't open the runs in that queue that are outside the sample, so you should give that queue to people who can read the agent's production traces.
 
-[`personas.yaml`](personas.yaml) assigns people to roles. In production, your identity provider does this.
+[`personas.yaml`](personas.yaml) assigns people to roles, and Terraform applies it. This suits a demo or a small team.
+
+With [SCIM](https://docs.langchain.com/langsmith/user-management#set-up-scim-for-your-organization), your identity provider assigns people, and Terraform still defines the roles and the access policies:
+
+- Keep `personas.yaml` empty. SCIM group membership overrides a role that was assigned another way, so the two would conflict.
+- Make one group in the identity provider for each role and workspace. The group's name selects the role, in the form `<prefix>Organization User:<workspace>:<role name>`. For example, `LS:Organization User:Credit:Pantheon · Evaluator` gives its members the Evaluator role in the workspace `Credit`.
+- LangSmith rejects a group whose role name matches no role, so apply the Terraform before the identity provider syncs.
+
+We have not tested this setup with SCIM.
 
 ## Set up, for the platform team only
 
