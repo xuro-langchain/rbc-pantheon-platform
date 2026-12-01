@@ -10,6 +10,7 @@ import { Text } from '@langchain/macaw-components/Text';
 import {
   approve,
   drifted,
+  DRIFT_TOLERANCE,
   DRIFT_WINDOW_DAYS,
   firedAlerts,
   loadRegistry,
@@ -49,11 +50,10 @@ export function App({ metadata }: { data: unknown; metadata?: RenderMetadata }) 
       <header className="flex flex-col gap-space-2">
         <Text variant="h2">Agent registry</Text>
         <Text variant="sm" color="tertiary">
-          Each agent that the platform certifies: its risk tier, what the gate last decided, and how production
-          compares with the certified build. If an agent's tier needs approval, a certified build goes to
-          Production after a person approves it here. Scores are the share of runs that pass. Production scores
-          cover the last {DRIFT_WINDOW_DAYS} days. A check that falls below its certified score raises an alert
-          here, and so does each alert that LangSmith fired. You see what your role allows, and a score never needs trace content.
+          Each agent that the platform team certifies. An agent is certified when it passes its certification checks.
+          After that, we watch the same checks in Production. A Production score covers the last {DRIFT_WINDOW_DAYS} days,
+          and it fails when it is more than {DRIFT_TOLERANCE * 100} points below the certified score. If an agent's tier
+          needs an approval, a person approves the certified build here before it goes to Production.
         </Text>
       </header>
 
@@ -64,10 +64,10 @@ export function App({ metadata }: { data: unknown; metadata?: RenderMetadata }) 
       {entries && entries.length > 0 && (
         <>
           <div className="grid grid-cols-4 gap-space-4">
-            <Summary label="Registered" value={entries.length} />
-            <Summary label="Certified" value={certified} />
-            <Summary label="Latest gate result: blocked" value={blocked} />
-            <Summary label="Agents with an alert" value={drifting} />
+            <Summary label="Registered agents" value={entries.length} />
+            <Summary label="Certified agents" value={certified} />
+            <Summary label="Blocked registrations" value={blocked} />
+            <Summary label="Agents with pending alerts" value={drifting} />
           </div>
           <Notifications entries={entries} fired={fired} />
           {entries.map((entry) => (
@@ -226,7 +226,7 @@ function AgentCard(props: { entry: Entry; workspaceId?: string; onApproved: () =
         )}
         {drift.length > 0 && (
           <Badge color="warning" size="sm">
-            {behind ? 'Production runs an older build' : 'Recertify: production drift'}
+            {behind ? 'Production runs an older build' : 'Production is below the certified score'}
           </Badge>
         )}
       </div>
@@ -257,30 +257,39 @@ function AgentCard(props: { entry: Entry; workspaceId?: string; onApproved: () =
 
       {awaiting && <Approval experimentId={certification.experimentId} evidence={evidence} onApproved={onApproved} />}
 
-      {gated.length + watched.length > 0 && (
-        <table className="w-full text-left text-sm">
-          <thead>
-            <tr className="border-b border-default">
-              {['Check', 'At certification', `In production, last ${DRIFT_WINDOW_DAYS} days`, ''].map((heading) => (
-                <th key={heading} className="py-space-2 pr-space-4 font-medium text-tertiary">
-                  {heading}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {[...gated, ...watched].map((key) => (
-              <CheckRow
-                key={key}
-                name={key}
-                certified={certification?.scores[key]}
-                live={production.scores[key]}
-                alert={production.alerts[key]}
-                drifting={drift.includes(key)}
-              />
-            ))}
-          </tbody>
-        </table>
+      {/* Two kinds of check, in two tables: the ones that the gate certifies, and the ones that only Production scores. */}
+      {gated.length > 0 && (
+        <CheckTable
+          title="Certification checks"
+          note="The gate scores these before a build is certified. Production is then held to the certified score."
+          headings={['Check', 'At certification', `In Production, last ${DRIFT_WINDOW_DAYS} days`, 'Status']}
+        >
+          {gated.map((key) => (
+            <CheckRow
+              key={key}
+              name={key}
+              certified={certification?.scores[key]}
+              live={production.scores[key]}
+              alert={production.alerts[key]}
+              failing={drift.includes(key)}
+            />
+          ))}
+        </CheckTable>
+      )}
+      {watched.length > 0 && (
+        <CheckTable
+          title={certification ? 'Production-only checks' : 'Production checks'}
+          note={
+            certification
+              ? 'Production scores these. They are not part of the certification, so there is no certified score to compare with.'
+              : 'No build of this agent is certified yet, so there are no certified scores to compare with.'
+          }
+          headings={['Check', `In Production, last ${DRIFT_WINDOW_DAYS} days`]}
+        >
+          {watched.map((key) => (
+            <CheckRow key={key} name={key} live={production.scores[key]} alert={production.alerts[key]} productionOnly />
+          ))}
+        </CheckTable>
       )}
 
       {base && (
@@ -335,15 +344,41 @@ function Approval(props: { experimentId: string; evidence: string | null; onAppr
 
 const COMPARES = { lt: 'below', lte: 'at or below', gt: 'above', gte: 'at or above' } as const;
 
+// A table of checks with its own title, so that the two kinds of check do not mix in one list.
+function CheckTable(props: { title: string; note: string; headings: string[]; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-space-1">
+      <Text variant="sm" className="font-medium">
+        {props.title}
+      </Text>
+      <Text variant="xs" color="tertiary">
+        {props.note}
+      </Text>
+      <table className="w-full text-left text-sm">
+        <thead>
+          <tr className="border-b border-default">
+            {props.headings.map((heading) => (
+              <th key={heading} className="py-space-2 pr-space-4 font-medium text-tertiary">
+                {heading}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>{props.children}</tbody>
+      </table>
+    </div>
+  );
+}
+
 function CheckRow(props: {
   name: string;
   certified?: number;
   live?: { avg: number; n: number };
   alert?: Alert;
-  drifting: boolean;
+  failing?: boolean;
+  productionOnly?: boolean;
 }) {
-  const { name, certified, live, alert, drifting } = props;
-  const inGate = certified !== undefined;
+  const { name, certified, live, alert, failing = false, productionOnly = false } = props;
   return (
     <tr className="border-b border-default align-top last:border-0">
       <td className="py-space-2 pr-space-4">
@@ -354,12 +389,12 @@ function CheckRow(props: {
           </Text>
         )}
       </td>
-      <td className="py-space-2 pr-space-4">{inGate ? percent(certified) : '—'}</td>
+      {!productionOnly && <td className="py-space-2 pr-space-4">{certified !== undefined ? percent(certified) : '—'}</td>}
       <td className="py-space-2 pr-space-4">
         {live ? (
           <div className="flex items-center gap-space-2">
             <span className="w-12">{percent(live.avg)}</span>
-            <PassRate share={live.avg} drifting={drifting} />
+            <PassRate share={live.avg} drifting={failing} />
             <Text as="span" variant="xs" color="tertiary">
               {live.n} runs
             </Text>
@@ -375,21 +410,19 @@ function CheckRow(props: {
           </Text>
         )}
       </td>
-      <td className="py-space-2 text-right">
-        {!inGate ? (
-          <Badge color="plain" size="sm">
-            Not in the gate
-          </Badge>
-        ) : drifting ? (
-          <Badge color="warning" size="sm">
-            Drifting
-          </Badge>
-        ) : live ? (
-          <Badge color="success" size="sm">
-            Holding
-          </Badge>
-        ) : null}
-      </td>
+      {!productionOnly && (
+        <td className="py-space-2 text-right">
+          {failing ? (
+            <Badge color="error" size="sm">
+              Fail: below the certified score
+            </Badge>
+          ) : live ? (
+            <Badge color="success" size="sm">
+              Pass
+            </Badge>
+          ) : null}
+        </td>
+      )}
     </tr>
   );
 }
