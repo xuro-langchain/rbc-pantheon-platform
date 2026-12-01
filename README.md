@@ -49,7 +49,7 @@ The policy sorts failures into three kinds, because each one calls for a differe
 
 | Session | Page | Content |
 |---|---|---|
-| 2 | [Session 2](https://github.com/xuro-langchain/rbc-eval-course/blob/main/SESSION_2_evaluator_workshop.md) | RBC writes a code evaluator, tries it on real runs, and proposes it by pull request |
+| Exercise | [Week 1 exercise](https://github.com/xuro-langchain/rbc-eval-course/blob/main/EXERCISE_WEEK_1_evaluators.md) | RBC writes a code evaluator, tries it on real runs, and proposes it by pull request |
 | 3 | [Session 3](https://github.com/xuro-langchain/rbc-eval-course/blob/main/SESSION_3_results_readiness_cicd.md) | LangChain covers the policy, the gate in CI, access and approval |
 | 6 | [Session 6](https://github.com/xuro-langchain/rbc-eval-course/blob/main/SESSION_6_results_automations_engine.md) | LangChain covers what runs without a person |
 
