@@ -35,7 +35,16 @@ export type Certification = {
 
 // The gate's latest decision. It can be newer than the certification: a blocked attempt, for example.
 // `branch` is where the build came from: main, or the branch of a pull request.
-export type Attempt = { experimentId: string; at: string; commit: string; branch: string; passed: boolean; blockedBy: string[] };
+// `scores` are the mean scores of that build's experiment, by check. They are there for a blocked build too.
+export type Attempt = {
+  experimentId: string;
+  at: string;
+  commit: string;
+  branch: string;
+  passed: boolean;
+  blockedBy: string[];
+  scores: Record<string, number>;
+};
 
 // An alert on a feedback score of the Production environment. LangSmith's API gives the rule, not whether it fires.
 export type Alert = { operator: 'lt' | 'lte' | 'gt' | 'gte'; threshold: number; windowMinutes: number };
@@ -129,6 +138,16 @@ async function gateDecisions(agent: Agent): Promise<Pick<Entry, 'certification' 
   const certified = experiments.find((e) => marks(e).certified === 'true');
   const deployed = experiments.find((e) => marks(e).release === 'deployed');
   const gated = experiments.find((e) => marks(e).gate);
+  // The gate writes the scores on an experiment only when it certifies the build. For each other build,
+  // read them from the experiment's feedback statistics.
+  const stats = gated
+    ? await get<RunStats>(`/api/v1/sessions/${gated.id}`, { include_stats: 'true' }).catch(() => ({}) as RunStats)
+    : ({} as RunStats);
+  const scores = Object.fromEntries(
+    Object.entries(stats.feedback_stats ?? {})
+      .filter(([, stat]) => stat.avg !== null)
+      .map(([key, stat]) => [key, stat.avg as number])
+  );
   return {
     certification: certified ? certification(certified) : null,
     deployed: deployed ? certification(deployed) : null,
@@ -140,6 +159,7 @@ async function gateDecisions(agent: Agent): Promise<Pick<Entry, 'certification' 
           branch: marks(gated).git_ref ?? 'main',
           passed: marks(gated).gate === 'passed',
           blockedBy: JSON.parse(marks(gated).blocked_by ?? '[]'),
+          scores,
         }
       : null,
   };

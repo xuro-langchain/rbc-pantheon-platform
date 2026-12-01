@@ -190,7 +190,12 @@ function AgentCard(props: { entry: Entry; workspaceId?: string; onApproved: () =
   const { agent, certification, deployed, latest, production } = entry;
   const drift = drifted(entry);
   const tier = TIER[agent.tier as keyof typeof TIER];
-  const gated = Object.keys(certification?.scores ?? {});
+  // The checks that the gate scored. With no certified build, they are the checks of the latest build to reach
+  // the gate: the ones that blocked it, and the ones that this app can describe.
+  const attempted = certification || !latest
+    ? []
+    : Object.keys(latest.scores).filter((key) => latest.blockedBy.includes(key) || key in CHECKS);
+  const gated = certification ? Object.keys(certification.scores) : attempted;
   // LangSmith writes its own scores with the prefix ls_. They are not checks.
   const watched = Object.keys(production.scores)
     .filter((key) => !gated.includes(key) && !key.startsWith('ls_'))
@@ -261,14 +266,24 @@ function AgentCard(props: { entry: Entry; workspaceId?: string; onApproved: () =
       {gated.length > 0 && (
         <CheckTable
           title="Certification checks"
-          note="The gate scores these before a build is certified. Production is then held to the certified score."
-          headings={['Check', 'At certification', `In Production, last ${DRIFT_WINDOW_DAYS} days`, 'Status']}
+          note={
+            certification
+              ? 'The gate scores these before a build is certified. Production is then held to the certified score.'
+              : 'No build is certified. These are the scores of the latest build that reached the gate. Red is a check that blocked it.'
+          }
+          headings={
+            certification
+              ? ['Check', 'At certification', `In Production, last ${DRIFT_WINDOW_DAYS} days`, 'Status']
+              : ['Check', 'At certification', `In Production, last ${DRIFT_WINDOW_DAYS} days`]
+          }
         >
           {gated.map((key) => (
             <CheckRow
               key={key}
               name={key}
-              certified={certification?.scores[key]}
+              certified={certification ? certification.scores[key] : latest?.scores[key]}
+              blocked={!certification && Boolean(latest?.blockedBy.includes(key))}
+              noStatus={!certification}
               live={production.scores[key]}
               alert={production.alerts[key]}
               failing={drift.includes(key)}
@@ -278,14 +293,14 @@ function AgentCard(props: { entry: Entry; workspaceId?: string; onApproved: () =
       )}
       {watched.length > 0 && (
         <CheckTable
-          title={certification ? 'Production-only checks' : 'Production checks'}
+          title={gated.length > 0 ? 'Production-only checks' : 'Production checks'}
           note={
-            certification
+            gated.length > 0
               ? 'Production scores these. They are not part of the certification, so there is no certified score to compare with.'
-              : 'No build of this agent is certified yet, so the checks have a Production score and no certified score.'
+              : 'The certification has never run for this agent, so the checks have a Production score only.'
           }
           headings={
-            certification
+            gated.length > 0
               ? ['Check', `In Production, last ${DRIFT_WINDOW_DAYS} days`]
               : ['Check', 'At certification', `In Production, last ${DRIFT_WINDOW_DAYS} days`]
           }
@@ -298,7 +313,7 @@ function AgentCard(props: { entry: Entry; workspaceId?: string; onApproved: () =
               alert={production.alerts[key]}
               productionOnly
               // With no certified build, say so in its own column. That is a different fact from the Production score.
-              notCertified={certification ? undefined : latest ? 'No build has passed' : 'Never run'}
+              notCertified={gated.length > 0 ? undefined : 'Never run'}
             />
           ))}
         </CheckTable>
@@ -390,8 +405,10 @@ function CheckRow(props: {
   failing?: boolean;
   productionOnly?: boolean;
   notCertified?: string;
+  blocked?: boolean;
+  noStatus?: boolean;
 }) {
-  const { name, certified, live, alert, failing = false, productionOnly = false, notCertified } = props;
+  const { name, certified, live, alert, failing = false, productionOnly = false, notCertified, blocked = false, noStatus = false } = props;
   return (
     <tr className="border-b border-default align-top last:border-0">
       <td className="py-space-2 pr-space-4">
@@ -402,7 +419,18 @@ function CheckRow(props: {
           </Text>
         )}
       </td>
-      {!productionOnly && <td className="py-space-2 pr-space-4">{certified !== undefined ? percent(certified) : '—'}</td>}
+      {!productionOnly && (
+        <td className="py-space-2 pr-space-4">
+          {certified !== undefined ? (
+            // Green for a check that passed the gate, and red for one that blocked the build.
+            <Badge color={blocked ? 'error' : 'success'} size="sm">
+              {percent(certified)}
+            </Badge>
+          ) : (
+            '—'
+          )}
+        </td>
+      )}
       {notCertified && (
         <td className="py-space-2 pr-space-4">
           <Text as="span" variant="xs" color="tertiary">
@@ -430,7 +458,7 @@ function CheckRow(props: {
           </Text>
         )}
       </td>
-      {!productionOnly && (
+      {!productionOnly && !noStatus && (
         <td className="py-space-2 text-right">
           {failing ? (
             <Badge color="error" size="sm">
