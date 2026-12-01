@@ -282,12 +282,24 @@ function AgentCard(props: { entry: Entry; workspaceId?: string; onApproved: () =
           note={
             certification
               ? 'Production scores these. They are not part of the certification, so there is no certified score to compare with.'
-              : 'No build of this agent is certified yet, so there are no certified scores to compare with.'
+              : 'No build of this agent is certified yet, so the checks have a Production score and no certified score.'
           }
-          headings={['Check', `In Production, last ${DRIFT_WINDOW_DAYS} days`]}
+          headings={
+            certification
+              ? ['Check', `In Production, last ${DRIFT_WINDOW_DAYS} days`]
+              : ['Check', 'At certification', `In Production, last ${DRIFT_WINDOW_DAYS} days`]
+          }
         >
           {watched.map((key) => (
-            <CheckRow key={key} name={key} live={production.scores[key]} alert={production.alerts[key]} productionOnly />
+            <CheckRow
+              key={key}
+              name={key}
+              live={production.scores[key]}
+              alert={production.alerts[key]}
+              productionOnly
+              // With no certified build, say so in its own column. That is a different fact from the Production score.
+              notCertified={certification ? undefined : latest ? 'No build has passed' : 'Never run'}
+            />
           ))}
         </CheckTable>
       )}
@@ -377,8 +389,9 @@ function CheckRow(props: {
   alert?: Alert;
   failing?: boolean;
   productionOnly?: boolean;
+  notCertified?: string;
 }) {
-  const { name, certified, live, alert, failing = false, productionOnly = false } = props;
+  const { name, certified, live, alert, failing = false, productionOnly = false, notCertified } = props;
   return (
     <tr className="border-b border-default align-top last:border-0">
       <td className="py-space-2 pr-space-4">
@@ -390,6 +403,13 @@ function CheckRow(props: {
         )}
       </td>
       {!productionOnly && <td className="py-space-2 pr-space-4">{certified !== undefined ? percent(certified) : '—'}</td>}
+      {notCertified && (
+        <td className="py-space-2 pr-space-4">
+          <Text as="span" variant="xs" color="tertiary">
+            {notCertified}
+          </Text>
+        </td>
+      )}
       <td className="py-space-2 pr-space-4">
         {live ? (
           <div className="flex items-center gap-space-2">
