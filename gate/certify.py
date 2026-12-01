@@ -46,7 +46,7 @@ from checks import harbor_check, harbor_experiment, job_stats, run_suite, score_
 from evidence import summary
 from experiments import certified_baseline, collect_scores, last_decision, mark, passed_with
 from fingerprint import PLATFORM, fingerprint, fingerprint_at
-from patience import patiently
+from patience import once_more_if_cut_off, patiently
 from release import certified_marks
 
 # On a pull request, GITHUB_SHA is a temporary merge commit. The workflow puts the commit of the branch in GATE_COMMIT.
@@ -111,7 +111,7 @@ def run_agent(client: Client, subject: Subject, print_: str) -> tuple[str, int]:
     agent, registered = subject.agent, subject.registered
     examples = patiently(lambda: list(client.list_examples(dataset_id=registered["dataset_id"], as_of=agent["dataset_tag"])))
     experiment = evaluate(
-        imported(agent["entrypoint"]), data=examples, evaluators=imported(agent["evaluators"]),
+        once_more_if_cut_off(imported(agent["entrypoint"])), data=examples, evaluators=imported(agent["evaluators"]),
         num_repetitions=subject.tier["repetitions"], max_concurrency=8,
         # The branch is in the name, so that a person can tell the experiments of one dataset apart.
         experiment_prefix=f"{agent['agent']}-{BRANCH.replace('/', '-')}-{COMMIT}",

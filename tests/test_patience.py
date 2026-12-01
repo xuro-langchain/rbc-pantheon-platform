@@ -57,3 +57,57 @@ def test_a_wrong_request_is_not_made_again(waits):
     with pytest.raises(LangSmithUserError):
         patience.patiently(wrong)
     assert waits == []
+
+
+class TransportError(Exception):
+    """Stands for an HTTP client's own error. The gate knows these by name."""
+
+
+class ReadTimeout(TransportError):
+    pass
+
+
+def agent(failures: list[Exception]):
+    """An entrypoint that raises each of `failures` in turn, and then answers."""
+    calls = []
+
+    def target(inputs: dict) -> dict:
+        calls.append(inputs)
+        if len(calls) <= len(failures):
+            raise failures[len(calls) - 1]
+        return {"memo": inputs["borrower"]}
+    return target, calls
+
+
+def test_a_run_that_a_timeout_cut_off_is_made_one_more_time():
+    target, calls = agent([ReadTimeout("The read operation timed out")])
+    assert patience.once_more_if_cut_off(target)({"borrower": "B001"}) == {"memo": "B001"}
+    assert len(calls) == 2
+
+
+def test_a_timeout_under_another_error_counts():
+    wrapped = RuntimeError("the sandbox step failed")
+    wrapped.__cause__ = ReadTimeout("The read operation timed out")
+    target, calls = agent([wrapped])
+    assert patience.once_more_if_cut_off(target)({"borrower": "B001"}) == {"memo": "B001"}
+
+
+def test_a_second_timeout_is_the_result():
+    target, calls = agent([ReadTimeout("first"), ReadTimeout("second")])
+    with pytest.raises(ReadTimeout, match="second"):
+        patience.once_more_if_cut_off(target)({"borrower": "B001"})
+    assert len(calls) == 2
+
+
+def test_an_error_of_the_agent_is_not_run_again():
+    target, calls = agent([ValueError("the memo has no recommendation")])
+    with pytest.raises(ValueError):
+        patience.once_more_if_cut_off(target)({"borrower": "B001"})
+    assert len(calls) == 1
+
+
+def test_the_entrypoint_keeps_its_name_and_its_one_argument():
+    """LangSmith reads the target's arguments to decide what to pass it."""
+    import inspect
+    target, _ = agent([])
+    assert list(inspect.signature(patience.once_more_if_cut_off(target)).parameters) == ["inputs"]

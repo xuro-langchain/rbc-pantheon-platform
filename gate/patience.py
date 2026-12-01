@@ -10,6 +10,7 @@ matters. Without it, gates that were stopped together ask again together.
 """
 from __future__ import annotations
 
+import functools
 import random
 import time
 
@@ -34,3 +35,37 @@ def patiently(call, *args, **kwargs):
             if attempt == ATTEMPTS - 1:
                 raise
             time.sleep(random.uniform(0, min(LONGEST_WAIT, FIRST_LIMIT * 2 ** attempt)))
+
+
+# The classes of an error that says a connection was cut or timed out. The agent's sandbox and its model are
+# reached through HTTP clients that do not share one class, so these are names, looked up in the error's ancestors.
+CUT_OFF = {"TimeoutError", "ConnectionError", "TransportError", "TimeoutException", "APIConnectionError", "APITimeoutError"}
+
+
+def cut_off(error: BaseException | None) -> bool:
+    """Did a connection fail, here or in the error that caused this one?"""
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        if CUT_OFF & {cls.__name__ for cls in type(error).__mro__}:
+            return True
+        error = error.__cause__ or error.__context__
+    return False
+
+
+def once_more_if_cut_off(target):
+    """The agent's entrypoint, run one more time when a connection fails under it.
+
+    The gate runs the agent a hundred times or more, each in a sandbox. One timeout is not a result about the
+    agent, and without this it fails a hard check and blocks the build. The second attempt's result stands,
+    and so does each other kind of error: an agent that fails by itself must still fail the gate.
+    """
+    @functools.wraps(target)
+    def run(inputs: dict) -> dict:
+        try:
+            return target(inputs)
+        except Exception as error:
+            if not cut_off(error):
+                raise
+            return target(inputs)
+    return run
