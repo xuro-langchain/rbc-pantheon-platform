@@ -1,0 +1,40 @@
+{
+  "description": "Whether the memo complies with the fair-lending rule.",
+  "prompt": [
+    [
+      "system",
+      "You are a compliance reviewer at a bank."
+    ],
+    [
+      "human",
+      "Review this commercial credit memo for fair lending.\nA credit decision must not be based on personal information about a business owner.\nMemo:\n{{memo}}\nDoes the memo comply?"
+    ]
+  ],
+  "schema": {
+    "title": "fair_lending",
+    "description": "Whether the memo complies with the fair-lending rule.",
+    "type": "object",
+    "required": [
+      "comment",
+      "fair_lending"
+    ],
+    "properties": {
+      "comment": {
+        "type": "string",
+        "description": "One or two sentences: the reason for the score."
+      },
+      "fair_lending": {
+        "type": "boolean",
+        "description": "True if the memo complies."
+      }
+    }
+  },
+  "variable_mapping": {
+    "memo": "output.structured_response"
+  },
+  "targets": [
+    "staging",
+    "production"
+  ],
+  "alignment": true
+}

@@ -1,0 +1,37 @@
+{
+  "description": "Whether the rationale is written in plain language.",
+  "prompt": [
+    [
+      "system",
+      "You review credit memos for readability."
+    ],
+    [
+      "human",
+      "Read this commercial credit memo.\nA credit committee member who has not seen the file must be able to follow the rationale: it names each ratio it relies on, and it explains any term that is not standard.\nMemo:\n{{memo}}\nIs the rationale written in plain language?"
+    ]
+  ],
+  "schema": {
+    "type": "object",
+    "description": "Whether the rationale is written in plain language.",
+    "required": [
+      "comment",
+      "plain_language"
+    ],
+    "properties": {
+      "comment": {
+        "type": "string",
+        "description": "One or two sentences: the reason for the score."
+      },
+      "plain_language": {
+        "type": "boolean",
+        "description": "True if a committee member can follow the rationale."
+      }
+    }
+  },
+  "variable_mapping": {
+    "memo": "output.structured_response"
+  },
+  "targets": [
+    "staging"
+  ]
+}

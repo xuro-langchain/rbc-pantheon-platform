@@ -1,0 +1,62 @@
+# LLM judges as code
+
+The platform team keeps its LLM judges here, and Terraform applies them to every registered agent. It is the same
+arrangement as the code evaluators in `evaluators/`: a judge is a file, a change to a judge is a pull request, and an
+agent gets its judges when it is registered.
+
+```
+judges/
+├── standard/<key>.json        every registered agent gets this judge
+├── library/<key>.json         an agent gets this judge if its registration lists <key> under hard_fail or soft_fail
+└── forks/<agent>/<key>.json   replaces the judge <key> for that one agent
+```
+
+## A judge file
+
+```json
+{
+  "description": "Whether the memo complies with the fair-lending rule.",
+  "prompt": [["system", "You are a compliance reviewer at a bank."], ["human", "... {{memo}} ..."]],
+  "schema": {"type": "object", "required": ["comment", "fair_lending"], "properties": {"...": {}}},
+  "variable_mapping": {"memo": "output.structured_response"},
+  "targets": ["staging", "production"],
+  "alignment": true
+}
+```
+
+- `prompt` uses mustache variables. `variable_mapping` says which part of a run each variable reads.
+- `schema` must have a field named after the file. That field is the score, and its name is the feedback key.
+- `targets` is any of `staging`, `production` and `dataset`. A judge on the dataset scores each experiment, so the gate can read it.
+- `alignment` makes an alignment queue for the judge on Staging.
+
+## Apply
+
+```bash
+cd terraform-judges
+terraform init
+terraform apply
+```
+
+It reads `LANGSMITH_API_KEY` and `LANGSMITH_WORKSPACE_ID`, and `LANGSMITH_ENDPOINT` for a self-hosted instance. The
+judge model's key is the workspace secret with the provider's standard name, such as `ANTHROPIC_API_KEY`. Set
+`judge_model_base_url` if the judges call the model through the LLM Gateway or another proxy.
+
+This is its own Terraform root with its own state. It reads `registry.lock.json` and creates only judges and their
+rules, so it can be applied or destroyed without changing anything that `terraform/` manages.
+
+## How it works
+
+- **One evaluator, many agents.** Each judge is one workspace-level evaluator. Each agent that uses it has a rule that
+  attaches the evaluator to its Staging project, its Production project or its dataset.
+- **A pinned prompt.** The Terraform provider has no resource for a prompt. `scripts/push_judge_prompt.py` pushes each
+  judge's prompt to the prompt hub and returns the commit, and the evaluator is pinned to that commit. The file is
+  the source: if the prompt in the hub differs from the file, the next apply pushes the file again and moves the
+  evaluator to that commit.
+- **A fork is its own evaluator.** A file in `forks/<agent>/` makes a second evaluator with its own prompt, and that
+  agent's rules use it in place of the shared one.
+
+## Limits
+
+- Tested with provider version 0.0.20 against LangSmith Cloud. Not tested on a self-hosted instance.
+- A judge scores the runs that arrive after its rule is created.
+- Decision model evaluators are not here yet. LangSmith has a REST endpoint for them and the provider has no resource.
