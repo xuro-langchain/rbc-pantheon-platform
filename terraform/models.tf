@@ -43,6 +43,14 @@ resource "langsmith_workspace_secret" "judge_model" {
   value = var.judge_model_key
 }
 
+# A secret belongs to one workspace, so each other workspace that has an agent gets its own copy of the key.
+resource "langsmith_workspace_secret" "judge_model_other" {
+  for_each     = local.other_workspaces
+  workspace_id = each.value
+  key          = local.judge_model_key_name
+  value        = var.judge_model_key
+}
+
 resource "langsmith_model_configuration" "judge" {
   name           = "Pantheon judge (${var.judge_model_name})"
   model_provider = var.judge_model_provider

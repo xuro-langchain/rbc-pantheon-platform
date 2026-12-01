@@ -31,19 +31,27 @@ locals {
     for key in keys : "${agent}/${key}" => contains(keys(local.judges_forks), "${agent}/${key}") ? "${agent}/${key}" : key
   }]...)
 
-  # Each judge that at least one agent uses. A fork is its own evaluator with its own prompt.
-  judge_files = { for name, judge in merge(
+  judge_sources = merge(
     { for key, judge in local.judges_standard : key => { key = key, judge = judge, file = "${local.judges_dir}/standard/${key}.json", fork_of = null } },
     { for key, judge in local.judges_library : key => { key = key, judge = judge, file = "${local.judges_dir}/library/${key}.json", fork_of = null } },
     { for name, judge in local.judges_forks : name => { key = basename(name), judge = judge, file = "${local.judges_dir}/forks/${name}.json", fork_of = dirname(name) } },
-  ) : name => judge if contains(values(local.judge_of), name) }
+  )
+
+  # Each judge that at least one agent uses, in each workspace where an agent uses it. A fork is its own evaluator
+  # with its own prompt. The copy in the home workspace keeps the judge's plain name.
+  judge_files = merge([for agent, keys in local.judges_wanted : {
+    for key in keys : "${local.copy_prefix[agent]}${local.judge_of["${agent}/${key}"]}" => merge(
+      local.judge_sources[local.judge_of["${agent}/${key}"]], { workspace_id = local.workspace_id_of[agent] }
+    )...
+  }]...)
 
   # One rule for each agent, judge and target. A judge on the dataset scores each experiment, so the gate can read it.
   judge_file_bindings = merge([
     for agent, entry in local.agents : merge([
       for key in local.judges_wanted[agent] : {
-        for target in lookup(local.judge_files[local.judge_of["${agent}/${key}"]].judge, "targets", ["staging", "production"]) :
-        "${agent}/${key}/${target}" => { agent = agent, key = key, target = target, entry = entry, judge = local.judge_of["${agent}/${key}"] }
+        for target in lookup(local.judge_sources[local.judge_of["${agent}/${key}"]].judge, "targets", ["staging", "production"]) :
+        "${agent}/${key}/${target}" => { agent = agent, key = key, target = target, entry = entry,
+        judge = "${local.copy_prefix[agent]}${local.judge_of["${agent}/${key}"]}" }
       }
     ]...)
   ]...)
@@ -52,21 +60,24 @@ locals {
 # The provider has no resource for a prompt, so a script pushes each judge's prompt to the prompt hub and returns the
 # commit. It pushes only when the file differs from the hub, and the evaluator below is pinned to that commit.
 data "external" "judge_prompt" {
-  for_each = local.judge_files
+  for_each = { for name, copies in local.judge_files : name => copies[0] }
   program  = ["python3", "${path.module}/../scripts/push_judge_prompt.py"]
   query = {
-    handle = replace(lower("pantheon-judge-${each.key}"), "/[^a-z0-9-]/", "-")
+    handle = replace(lower("pantheon-judge-${each.value.fork_of == null ? "" : "${each.value.fork_of}-"}${each.value.key}"), "/[^a-z0-9-]/", "-")
     key    = each.value.key
     file   = each.value.file
     model  = jsonencode(local.judge_file_model)
+    # Empty means the home workspace, which the script reads from LANGSMITH_WORKSPACE_ID.
+    workspace_id = coalesce(each.value.workspace_id, "-")
   }
 }
 
 # One evaluator for each judge. It is a workspace-level resource, so one evaluator serves every agent that uses it.
 resource "langsmith_evaluator" "judge_file" {
-  for_each = local.judge_files
-  name     = each.value.fork_of == null ? "pantheon judge: ${each.value.key}" : "pantheon judge: ${each.value.key} (fork for ${each.value.fork_of})"
-  type     = "llm"
+  for_each     = { for name, copies in local.judge_files : name => copies[0] }
+  workspace_id = each.value.workspace_id
+  name         = each.value.fork_of == null ? "pantheon judge: ${each.value.key}" : "pantheon judge: ${each.value.key} (fork for ${each.value.fork_of})"
+  type         = "llm"
   llm_evaluator = {
     prompt_repo_handle    = data.external.judge_prompt[each.key].query.handle
     commit_hash_or_tag    = data.external.judge_prompt[each.key].result.commit
@@ -85,8 +96,9 @@ resource "langsmith_run_rule" "judge_file" {
   evaluator_id  = langsmith_evaluator.judge_file[each.value.judge].id
   dataset_id    = each.value.target == "dataset" ? each.value.entry.dataset_id : null
   session_id    = each.value.target == "dataset" ? null : each.value.entry[local.targets[each.value.target]]
-  sampling_rate = lookup(local.judge_files[each.value.judge].judge, "sampling_rate", 1)
+  workspace_id  = local.workspace_id_of[each.value.agent]
+  sampling_rate = lookup(local.judge_files[each.value.judge][0].judge, "sampling_rate", 1)
   filter        = each.value.target == "dataset" ? null : "eq(is_root, true)"
   # Alignment needs a queue and a reference dataset. LangSmith makes both when the rule is created.
-  create_alignment_queue = each.value.target == "staging" && lookup(local.judge_files[each.value.judge].judge, "alignment", false)
+  create_alignment_queue = each.value.target == "staging" && lookup(local.judge_files[each.value.judge][0].judge, "alignment", false)
 }

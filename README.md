@@ -173,6 +173,34 @@ With [SCIM](https://docs.langchain.com/langsmith/user-management#set-up-scim-for
 
 We have not tested this setup with SCIM.
 
+## More than one workspace
+
+One platform repository can cover agents in several workspaces. LangSmith keeps evaluators, datasets, prompts and
+secrets inside one workspace, so nothing is shared at run time. The files here are the shared part, and each workspace
+gets its own copy of what its agents use.
+
+- [`workspaces.yaml`](workspaces.yaml) lists the workspaces other than the home one, which is the workspace in `LANGSMITH_WORKSPACE_ID`.
+- An agent's registration names its workspace: `workspace: wealth`. An agent without the line is in the home workspace.
+- `register.py` makes that agent's projects, dataset and review queue in its workspace.
+- `terraform apply` makes a copy of each evaluator in each workspace that has an agent, and puts every rule and alert in the agent's workspace. This covers code evaluators, LLM judges, trajectory evaluators and decision model evaluators. It also copies the judge model's key to each workspace.
+- A dataset that the platform keeps as a file is copied to each workspace that has an agent on it. [`datasets/README.md`](datasets/README.md) explains these.
+
+The LangSmith key has to reach every workspace in the file, so use an organization-scoped key. One Terraform state
+covers all the workspaces. Keep it in a remote backend with a lock when more than one person or a CI job applies.
+
+Still for the home workspace only: role assignments from `personas.yaml`, the registry app, the alert log, and a judge
+that a team made in the UI (the variable `judges`). The roles and the access policy belong to the organization, so
+they apply in every workspace.
+
+We have planned this configuration with a second workspace, and we have not applied it to one yet.
+
+## The dataset version
+
+An agent's repository sets `dataset_tag` in its `agent.yaml`, and the gate runs that version of the dataset. To put the
+version under the platform team's control, set `dataset_tag` in the agent's registration in `agents/`. The gate then
+runs that version, and it stops if the agent's repository names a different one. The agent's team proposes a new
+version, or new examples, as a pull request to this repository.
+
 ## Set up, for the platform team only
 
 These steps make the workspace's roles, access policies, evaluator bindings and alerts. We run them one time for a workspace. If you work in a workspace that someone set up for you, please do not run them, because they change what each person in the workspace can see.
@@ -250,6 +278,8 @@ If you want to propose an evaluator, see [CONTRIBUTING.md](CONTRIBUTING.md).
 | `evaluators/library/` | Evaluators for one kind of agent. An agent opts in from its registration file. |
 | `judges/`, `trajectory/`, `decision-models/` | LLM judges, trajectory evaluators and decision model evaluators as files, with the same `standard/` and `library/` folders. [`judges/README.md`](judges/README.md) explains them. |
 | `scripts/` | The scripts that Terraform runs for what the provider has no resource for: a judge's prompt, trajectory evaluators and decision model evaluators. |
+| `workspaces.yaml` | The workspaces other than the home one. |
+| `datasets/` | Datasets that the platform keeps as files, for agents that certify on a shared dataset. |
 | `evaluators/proposed/` | Evaluators a team has proposed by pull request. |
 | `try_evaluator.py` | Tries a proposed evaluator on real runs. It writes nothing to LangSmith. |
 | `terraform/` | Roles, the access policy, role assignments, evaluator bindings, review automations, alerts, the judge model and the CI key. |

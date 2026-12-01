@@ -96,6 +96,13 @@ def load_subject(repo: pathlib.Path, agent_file: str) -> Subject:
     registry = json.loads((PLATFORM / "registry.lock.json").read_text())
     if agent["agent"] not in registry:
         sys.exit(f"{agent['agent']} is not registered with the platform.")
+    # A registration can set the dataset version. Then the agent's team proposes a new one to the platform repository.
+    pinned = registry[agent["agent"]].get("dataset_tag")
+    if pinned:
+        if agent.get("dataset_tag", pinned) != pinned:
+            sys.exit(f"{agent['agent']}: {agent_file} has dataset_tag {agent['dataset_tag']}, and the platform's registration "
+                     f"has {pinned}. To change the version, open a pull request on the registration in the platform repository.")
+        agent["dataset_tag"] = pinned
     policy = yaml.safe_load((PLATFORM / "policy/policy.yaml").read_text())
     return Subject(repo, agent, registry[agent["agent"]], policy)
 

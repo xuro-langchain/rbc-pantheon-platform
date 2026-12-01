@@ -30,9 +30,13 @@ HEADERS = {"x-api-key": os.environ["LANGSMITH_API_KEY"], "X-Tenant-Id": os.envir
 PREFIX = "pantheon trajectory: "
 TARGETS = {"staging": "staging_project_id", "production": "production_project_id"}
 
+# The ID of each workspace other than the home one. An agent names its workspace in its registration.
+WORKSPACES = json.loads(os.environ.get("WORKSPACES") or "{}")
 
-def call(method: str, path: str, body: dict | None = None):
-    request = urllib.request.Request(API + path, method=method, headers=HEADERS,
+def call(method: str, path: str, body: dict | None = None, workspace: str | None = None):
+    """Call the API in a workspace. With no workspace, it is the home one, in LANGSMITH_WORKSPACE_ID."""
+    headers = {**HEADERS, "X-Tenant-Id": workspace} if workspace else HEADERS
+    request = urllib.request.Request(API + path, method=method, headers=headers,
                                      data=json.dumps(body).encode() if body is not None else None)
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
@@ -50,7 +54,8 @@ def wanted(agents: dict, folder: pathlib.Path) -> dict:
         listed = entry.get("hard_fail", []) + entry.get("soft_fail", [])
         for key, code in {**standard, **{key: code for key, code in library.items() if key in listed}}.items():
             for target, field in TARGETS.items():
-                rules[f"{PREFIX}{key} ({agent}, {target})"] = {"project": entry[field], "code": code}
+                rules[f"{PREFIX}{key} ({agent}, {target})"] = {"project": entry[field], "code": code,
+                                                               "workspace": WORKSPACES.get(entry.get("workspace"))}
     return rules
 
 
@@ -60,12 +65,12 @@ def main() -> None:
         return
     agents = json.loads(registry.read_text())
     rules = {} if "--remove" in sys.argv else wanted(agents, pathlib.Path(os.environ.get("TRAJECTORY_DIR", "trajectory")))
-    projects = {entry[field] for entry in agents.values() for field in TARGETS.values()}
-    existing = {}
-    for project in sorted(projects):
-        for rule in call("GET", "/api/v1/runs/rules?" + urllib.parse.urlencode({"session_id": project})):
+    projects = {entry[field]: WORKSPACES.get(entry.get("workspace")) for entry in agents.values() for field in TARGETS.values()}
+    existing = {}   # Rule name -> its ID and its workspace.
+    for project, workspace in sorted(projects.items()):
+        for rule in call("GET", "/api/v1/runs/rules?" + urllib.parse.urlencode({"session_id": project}), workspace=workspace):
             if rule["display_name"].startswith(PREFIX):
-                existing[rule["display_name"]] = rule["id"]
+                existing[rule["display_name"]] = (rule["id"], workspace)
 
     for name, rule in rules.items():
         body = {"display_name": name, "session_id": rule["project"], "sampling_rate": 1, "is_enabled": True,
@@ -73,14 +78,14 @@ def main() -> None:
                 "code_evaluators": [{"code": rule["code"], "language": "python", "code_evaluator_input": "trajectory",
                                      "advanced_features_enabled": True}]}
         if name in existing:
-            call("PATCH", f"/api/v1/runs/rules/{existing[name]}", body)
+            call("PATCH", f"/api/v1/runs/rules/{existing[name][0]}", body, rule["workspace"])
             print(f"updated  {name}")
         else:
-            call("POST", "/api/v1/runs/rules", body)
+            call("POST", "/api/v1/runs/rules", body, rule["workspace"])
             print(f"created  {name}")
-    for name, rule_id in existing.items():
+    for name, (rule_id, workspace) in existing.items():
         if name not in rules:
-            call("DELETE", f"/api/v1/runs/rules/{rule_id}")
+            call("DELETE", f"/api/v1/runs/rules/{rule_id}", workspace=workspace)
             print(f"deleted  {name}")
 
 

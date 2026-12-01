@@ -15,14 +15,23 @@ For each file, the script does these steps:
    Terraform adds the automations that send failed production runs to the queue.
    It also attaches each Custom App that the agent lists under `apps`.
 5. It writes registry.lock.json, which Terraform and the gate read.
+
+An agent lives in the workspace in LANGSMITH_WORKSPACE_ID, unless its registration names another one from
+workspaces.yaml under `workspace`. The script makes that agent's resources in that workspace.
+
+If the dataset that a registration names has a file in datasets/, such as datasets/shared-probes.jsonl, the script
+makes the dataset's examples the same as the file's lines and puts the registration's `dataset_tag` on that version.
+Agents in any workspace can name the same file, and each workspace gets its own copy.
 6. It makes the alert log, a dataset that all agents share, and writes its ID to alert_log.lock.json for Terraform.
 
 You can run the script again safely. It does not make a resource twice.
 """
 from __future__ import annotations
 
+import datetime
 import json
 import pathlib
+import uuid
 
 import yaml
 from langsmith import Client, NotFoundError
@@ -74,6 +83,26 @@ class Registrar:
         found = self.call("GET", "/datasets", params={"name": name})
         return found[0]["id"] if found else self.call("POST", "/datasets", json={"name": name, "data_type": "kv"})["id"]
 
+    def sync_dataset(self, dataset_id: str, file: pathlib.Path, tag: str) -> None:
+        """Make the dataset's examples the same as the file's lines, and put the tag on that version.
+
+        An example's ID comes from its dataset and its line, so a line that did not change keeps its example.
+        """
+        wanted = {}
+        for line in file.read_text().splitlines():
+            if line.strip():
+                example = json.loads(line)
+                canonical = json.dumps(example, sort_keys=True)
+                wanted[uuid.uuid5(uuid.NAMESPACE_URL, f"{dataset_id}:{canonical}")] = example
+        present = {example.id for example in self.client.list_examples(dataset_id=dataset_id)}
+        missing = [{"id": id_, **example} for id_, example in wanted.items() if id_ not in present]
+        if missing:
+            self.client.create_examples(dataset_id=dataset_id, examples=missing)
+        extra = sorted(present - wanted.keys())
+        if extra:
+            self.client.delete_examples(example_ids=extra)
+        self.client.update_dataset_tag(dataset_id=dataset_id, as_of=datetime.datetime.now(datetime.timezone.utc), tag=tag)
+
     def review_queue(self, agent: dict) -> str | None:
         """The queue where people review this agent's production runs. A reviewer gives a verdict for each check.
 
@@ -120,7 +149,13 @@ class Registrar:
             sensitivity = "Sensitive" if environment == "PRODUCTION" else "Synthetic"
             self.tag("project", project_id, self.tag_value("Data_Classification", sensitivity), tier)
 
-        dataset_id = self.dataset(agent.get("dataset", f"{agent['name']}-certification"))
+        dataset_name = agent.get("dataset", f"{agent['name']}-certification")
+        dataset_id = self.dataset(dataset_name)
+        dataset_file = HERE / "datasets" / f"{dataset_name}.jsonl"
+        if dataset_file.exists():
+            if "dataset_tag" not in agent:
+                raise SystemExit(f"{agent['name']}: datasets/{dataset_name}.jsonl is the platform's, so the registration needs dataset_tag.")
+            self.sync_dataset(dataset_id, dataset_file, agent["dataset_tag"])
         self.tag("dataset", dataset_id, self.tag_value("Data_Classification", "Synthetic"), record.tag_value_id)
         queue_id = self.review_queue(agent)
         if queue_id:
@@ -138,13 +173,24 @@ class Registrar:
         }
 
 
+def workspaces() -> dict:
+    """The workspaces other than the home one: name => {id: ...}. The file is optional."""
+    file = HERE / "workspaces.yaml"
+    return (yaml.safe_load(file.read_text()) or {}) if file.exists() else {}
+
+
 def main() -> None:
-    registrar = Registrar(Client())
+    registrar = Registrar(Client())   # The home workspace, from LANGSMITH_WORKSPACE_ID.
+    others = {name: Registrar(Client(workspace_id=workspace["id"])) for name, workspace in workspaces().items()}
     agents = {}
     for path in sorted((HERE / "agents").glob("*.yaml")):
-        agent = registrar.register(normalised(yaml.safe_load(path.read_text())))
+        agent = normalised(yaml.safe_load(path.read_text()))
+        if agent.get("workspace") and agent["workspace"] not in others:
+            raise SystemExit(f"{path.name}: workspaces.yaml has no workspace named {agent['workspace']}.")
+        agent = (others[agent["workspace"]] if agent.get("workspace") else registrar).register(agent)
         agents[agent["name"]] = agent
-        print(f"{agent['name']}: tier {agent['tier']}, registered")
+        where = f", in the workspace {agent['workspace']}" if agent.get("workspace") else ""
+        print(f"{agent['name']}: tier {agent['tier']}, registered{where}")
     (HERE / "registry.lock.json").write_text(json.dumps(agents, indent=2) + "\n")
     # The alert log is not part of an agent's registration, so it has its own file. A change to it re-certifies nothing.
     (HERE / "alert_log.lock.json").write_text(json.dumps({"dataset_id": registrar.dataset(ALERT_LOG)}, indent=2) + "\n")

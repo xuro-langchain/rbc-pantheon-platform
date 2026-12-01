@@ -36,6 +36,7 @@ resource "langsmith_service_key" "alerts" {
 resource "langsmith_alert_rule" "hard_fail" {
   for_each       = local.alerts
   session_id     = each.value.entry.production_project_id
+  workspace_id   = local.workspace_id_of[each.value.agent]
   name           = "pantheon: ${each.value.key} (${each.value.agent}, production)"
   description    = "The mean of ${each.value.key} over ${local.policy.alerts.window_minutes} minutes is below ${each.value.below}, the lowest score that the gate accepts in Production."
   type           = "threshold"

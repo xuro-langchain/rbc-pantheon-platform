@@ -38,9 +38,13 @@ MODEL = {name: os.environ[variable] for name, variable in
          {"provider": "DECISION_MODEL_PROVIDER", "model": "DECISION_MODEL_NAME", "base_url": "DECISION_MODEL_BASE_URL"}.items()
          if os.environ.get(variable)}
 
+# The ID of each workspace other than the home one. An agent names its workspace in its registration.
+WORKSPACES = json.loads(os.environ.get("WORKSPACES") or "{}")
 
-def call(method: str, path: str, body: dict | None = None):
-    request = urllib.request.Request(API + path, method=method, headers=HEADERS,
+def call(method: str, path: str, body: dict | None = None, workspace: str | None = None):
+    """Call the API in a workspace. With no workspace, it is the home one, in LANGSMITH_WORKSPACE_ID."""
+    headers = {**HEADERS, "X-Tenant-Id": workspace} if workspace else HEADERS
+    request = urllib.request.Request(API + path, method=method, headers=headers,
                                      data=json.dumps(body).encode() if body is not None else None)
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
@@ -60,7 +64,7 @@ def load(folder: pathlib.Path) -> dict:
 
 
 def wanted(agents: dict, folder: pathlib.Path) -> dict:
-    """Rule name -> the request that creates it, for each agent, evaluator and target."""
+    """Rule name -> the request that creates it and its workspace, for each agent, evaluator and target."""
     standard, library = load(folder / "standard"), load(folder / "library")
     rules = {}
     for agent, entry in agents.items():
@@ -76,7 +80,7 @@ def wanted(agents: dict, folder: pathlib.Path) -> dict:
                     body["filter"] = "eq(is_root, true)"
                 version = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:8]
                 display_name = f"{PREFIX}{name} ({agent}, {target}) {version}"
-                rules[display_name] = {**body, "display_name": display_name}
+                rules[display_name] = ({**body, "display_name": display_name}, WORKSPACES.get(entry.get("workspace")))
     return rules
 
 
@@ -90,20 +94,21 @@ def main() -> None:
     existing = {}
     for target, field in TARGETS.items():
         parameter = "dataset_id" if target == "dataset" else "session_id"
-        for scope in sorted({entry[field] for entry in agents.values() if entry.get(field)}):
-            for rule in call("GET", "/api/v1/runs/rules?" + urllib.parse.urlencode({parameter: scope})):
+        scopes = {entry[field]: WORKSPACES.get(entry.get("workspace")) for entry in agents.values() if entry.get(field)}
+        for scope, workspace in sorted(scopes.items()):
+            for rule in call("GET", "/api/v1/runs/rules?" + urllib.parse.urlencode({parameter: scope}), workspace=workspace):
                 if rule["display_name"].startswith(PREFIX):
-                    existing[rule["display_name"]] = rule["id"]
+                    existing[rule["display_name"]] = (rule["id"], workspace)
 
-    for name, rule_id in existing.items():
+    for name, (rule_id, workspace) in existing.items():
         if name not in rules:
-            call("DELETE", f"/api/v1/runs/rules/{rule_id}")
+            call("DELETE", f"/api/v1/runs/rules/{rule_id}", workspace=workspace)
             print(f"deleted  {name}")
-    for name, body in rules.items():
+    for name, (body, workspace) in rules.items():
         if name in existing:
             print(f"current  {name}")
         else:
-            call("POST", "/api/v1/runs/rules/decision-models", body)
+            call("POST", "/api/v1/runs/rules/decision-models", body, workspace)
             print(f"created  {name}")
 
 

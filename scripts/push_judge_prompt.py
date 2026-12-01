@@ -3,7 +3,8 @@
 
 Terraform calls this through an `external` data source. It reads one JSON object from stdin:
 
-    {"handle": "pantheon-judge-fair-lending", "file": "../judges/standard/fair_lending.json", "model": "<model as JSON>"}
+    {"handle": "pantheon-judge-fair-lending", "file": "../judges/standard/fair_lending.json", "model": "<model as JSON>",
+     "workspace_id": "<ID, or - for the home workspace>"}
 
 and prints {"commit": "<hash>"}. The LangSmith Terraform provider has no resource for a prompt, so this script is
 the part that Terraform cannot do itself. It pushes only when the prompt in the hub differs from the file, so a
@@ -54,6 +55,8 @@ def manifest(judge: dict, key: str, model: dict) -> dict:
 
 def main() -> None:
     query = json.load(sys.stdin)
+    if query.get("workspace_id", "-") != "-":   # A judge for an agent in another workspace. "-" is the home workspace.
+        HEADERS["X-Tenant-Id"] = query["workspace_id"]
     handle, key = query["handle"], query["key"]
     wanted = manifest(json.load(open(query["file"])), key, json.loads(query["model"]))
 

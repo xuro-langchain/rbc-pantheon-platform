@@ -1,0 +1,4 @@
+# The workspaces that this platform manages, other than the home workspace in LANGSMITH_WORKSPACE_ID.
+# An agent's registration names one under `workspace`. The key needs access to each workspace listed here.
+#
+#   wealth: {id: 00000000-0000-0000-0000-000000000000}

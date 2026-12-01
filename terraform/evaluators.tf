@@ -23,16 +23,23 @@ locals {
 }
 
 resource "langsmith_evaluator" "this" {
-  for_each       = local.sources
-  name           = each.key
+  for_each = merge(
+    { for name, source in local.sources : name => { name = name, code = source.code, workspace_id = null } },
+    [for workspace, id in local.other_workspaces : {
+      for name, source in local.sources : "${workspace}/${name}" => { name = name, code = source.code, workspace_id = id }
+    }]...
+  )
+  name           = each.value.name
   type           = "code"
+  workspace_id   = each.value.workspace_id
   code_evaluator = { language = "python", code = each.value.code }
 }
 
 resource "langsmith_run_rule" "binding" {
   for_each      = local.bindings
   display_name  = "pantheon: ${each.value.evaluator} (${each.value.agent}, ${each.value.target})"
-  evaluator_id  = langsmith_evaluator.this[each.value.evaluator].id
+  evaluator_id  = langsmith_evaluator.this["${local.copy_prefix[each.value.agent]}${each.value.evaluator}"].id
+  workspace_id  = local.workspace_id_of[each.value.agent]
   sampling_rate = 1
   filter        = "eq(is_root, true)"
   dataset_id    = each.value.target == "dataset" ? each.value.entry.dataset_id : null

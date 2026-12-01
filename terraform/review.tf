@@ -19,6 +19,7 @@ resource "langsmith_run_rule" "review_each_run" {
   for_each      = { for agent, entry in local.agents : agent => entry if length(entry.review_each_run) > 0 }
   display_name  = "pantheon: review each run (${each.key})"
   session_id    = each.value.production_project_id
+  workspace_id  = local.workspace_id_of[each.key]
   sampling_rate = 1
   filter        = "eq(is_root, true)"
 
@@ -29,6 +30,7 @@ resource "langsmith_run_rule" "review" {
   for_each      = local.reviews
   display_name  = "pantheon: review ${each.value.key} (${each.value.agent})"
   session_id    = each.value.entry.production_project_id
+  workspace_id  = local.workspace_id_of[each.value.agent]
   sampling_rate = 1
   # A rule with a feedback condition matches a run after the evaluator has scored it.
   filter = "and(eq(is_root, true), and(eq(feedback_key, \"${each.value.key}\"), eq(feedback_score, 0)), ${local.qa_sample})"

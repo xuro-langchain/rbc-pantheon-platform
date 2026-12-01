@@ -48,9 +48,11 @@ def agent_inputs(repo: pathlib.Path, policy: dict, registered: dict) -> list[str
 
 
 def platform_inputs() -> list[str]:
-    """The policy and all the platform's evaluators."""
-    evaluators = sorted(str(path.relative_to(PLATFORM)) for path in (PLATFORM / "evaluators").rglob("*.py"))
-    return ["policy/policy.yaml", *evaluators]
+    """The policy, all the platform's evaluators of each kind, and the datasets that the platform keeps as files."""
+    kinds = (("evaluators", "*.py"), ("judges", "*.json"), ("trajectory", "*.py"), ("decision-models", "*.json"),
+             ("datasets", "*.jsonl"))
+    files = sorted(str(path.relative_to(PLATFORM)) for folder, pattern in kinds for path in (PLATFORM / folder).rglob(pattern))
+    return ["policy/policy.yaml", *files]
 
 
 def fingerprint(repo: pathlib.Path, policy: dict, registered: dict) -> str:
