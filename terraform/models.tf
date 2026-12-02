@@ -58,3 +58,17 @@ resource "langsmith_model_configuration" "judge" {
   base_url       = local.judge_model_base_url
   env_var_name   = langsmith_workspace_secret.judge_model.key
 }
+
+# The provider cannot offer the configuration to every feature, set a feature's default model, or store the endpoint
+# under the name that LangSmith Chat reads. A script does these after the configuration is made or changed.
+resource "terraform_data" "model_features" {
+  triggers_replace = {
+    configuration = langsmith_model_configuration.judge.id
+    name          = langsmith_model_configuration.judge.name
+    base_url      = coalesce(local.judge_model_base_url, "-")
+  }
+
+  provisioner "local-exec" {
+    command = "python3 ${path.module}/../scripts/ensure_model_features.py '${langsmith_model_configuration.judge.name}'"
+  }
+}

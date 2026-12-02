@@ -241,7 +241,7 @@ Terraform keeps its state in a local file, so you need to add a state backend be
 
 ### The judge model
 
-Terraform puts one model key in a workspace secret and makes one model configuration, and the LLM judges use both. You can select the model with these variables in [`terraform/models.tf`](terraform/models.tf):
+Terraform puts one model key in a workspace secret and makes one model configuration, and the LLM judges use both. You can select the model with these variables in [`terraform/models.tf`](terraform/models.tf): After that, [`scripts/ensure_model_features.py`](scripts/ensure_model_features.py) makes the configuration the default model of each LangSmith feature that has none, such as Chat and Insights, and stores the endpoint under the name that Chat reads. Without this, Chat sends an LLM Gateway key straight to the provider and gets a 401.
 
 | Variable | What it is | Default |
 |---|---|---|
