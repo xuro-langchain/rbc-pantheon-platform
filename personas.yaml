@@ -5,8 +5,7 @@
 # membership approved and expired there. Here, moving an email between lists
 # and applying is the same change by hand.
 agent_owner: []
-evaluator:
-  - person@example.com
+evaluator: []
 trace_reviewer: []
 compliance_reviewer: []
 release_approver: []
