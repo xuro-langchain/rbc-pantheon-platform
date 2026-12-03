@@ -75,9 +75,9 @@ def wanted(agents: dict, folder: pathlib.Path) -> dict:
                 on_dataset = target == "dataset"
                 body = {"dataset_id" if on_dataset else "session_id": entry[TARGETS[target]],
                         "prompt": spec["prompt"], "variable_mapping": spec["variable_mapping"],
-                        "questions": spec["questions"], "sampling_rate": spec.get("sampling_rate", 1), **MODEL}
-                if not on_dataset:
-                    body["filter"] = "eq(is_root, true)"
+                        "questions": spec["questions"], "sampling_rate": spec.get("sampling_rate", 1), **MODEL,
+                        # Each trace is scored once. With no filter, every run inside the trace is scored too.
+                        "filter": "eq(is_root, true)"}
                 version = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:8]
                 display_name = f"{PREFIX}{name} ({agent}, {target}) {version}"
                 rules[display_name] = ({**body, "display_name": display_name}, WORKSPACES.get(entry.get("workspace")))

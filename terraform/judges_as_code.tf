@@ -98,7 +98,9 @@ resource "langsmith_run_rule" "judge_file" {
   session_id    = each.value.target == "dataset" ? null : each.value.entry[local.targets[each.value.target]]
   workspace_id  = local.workspace_id_of[each.value.agent]
   sampling_rate = lookup(local.judge_files[each.value.judge][0].judge, "sampling_rate", 1)
-  filter        = each.value.target == "dataset" ? null : "eq(is_root, true)"
+  # Each trace is scored once, on a project and on a dataset. With no filter, a judge also scores every model call
+  # and tool call inside the trace.
+  filter = "eq(is_root, true)"
   # Alignment needs a queue and a reference dataset. LangSmith makes both when the rule is created.
   create_alignment_queue = each.value.target == "staging" && lookup(local.judge_files[each.value.judge][0].judge, "alignment", false)
 }
