@@ -4,7 +4,17 @@
 data "langsmith_workspace_role" "editor" { name = "WORKSPACE_USER" }
 data "langsmith_workspace_role" "viewer" { name = "WORKSPACE_VIEWER" }
 
+# A built-in role can hold a permission for a feature that the organization does not have, and LangSmith refuses
+# a custom role that names one. The script lists the permissions that a custom role can hold here.
+data "external" "assignable_permissions" {
+  program = ["python3", "${path.module}/../scripts/assignable_permissions.py"]
+}
+
 locals {
+  assignable = toset(split(",", data.external.assignable_permissions.result.permissions))
+  viewer     = [for permission in data.langsmith_workspace_role.viewer.permissions : permission if contains(local.assignable, permission)]
+  editor     = [for permission in data.langsmith_workspace_role.editor.permissions : permission if contains(local.assignable, permission)]
+
   # What certifying an agent takes beyond reading: datasets, experiments,
   # evaluators and review queues. Not sharing runs, not editing projects.
   evaluate = [
@@ -15,20 +25,20 @@ locals {
     "prompts:create", "prompts:update", "prompts:tag",
     "rules:create", "rules:update",
   ]
-  certifier = sort(distinct(concat(data.langsmith_workspace_role.viewer.permissions, local.evaluate)))
+  certifier = sort(distinct(concat(local.viewer, local.evaluate)))
 
   # A reviewer works a queue and records verdicts. The role does not give runs:read.
   # The access policy in trace_access.py gives it back for the quality-assurance sample only.
   review   = ["annotation-queues:update", "feedback:create", "feedback:update"]
   no_bulk  = ["runs:read", "bulk-exports:read", "datasets:download"]
-  reviewer = sort(setsubtract(concat(data.langsmith_workspace_role.viewer.permissions, local.review), local.no_bulk))
+  reviewer = sort(setsubtract(concat(local.viewer, local.review), local.no_bulk))
 
   # An approval for Production is a mark on the certified experiment. An experiment is a project,
   # so projects:update decides who can approve. The approver has it. The owner of an agent does not,
   # so an owner cannot approve the release of their own agent.
   approve  = ["projects:update"]
-  owner    = sort(setsubtract(data.langsmith_workspace_role.editor.permissions, local.approve))
-  approver = sort(distinct(concat(data.langsmith_workspace_role.viewer.permissions, local.approve)))
+  owner    = sort(setsubtract(local.editor, local.approve))
+  approver = sort(distinct(concat(local.viewer, local.approve)))
 }
 
 # An alert writes one row to the alert log, which is a dataset. Its key can do that and nothing else.
